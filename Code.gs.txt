@@ -100,13 +100,14 @@ function doPost(e) {
 }
 
 const APP_API_ = {
-  ping: function () { const s = getSettings_(); return { candidate: s.candidateName, hospital: s.hospital, version: 3 }; },
+  ping: function () { const s = getSettings_(); return { candidate: s.candidateName, hospital: s.hospital, version: 4 }; },
   portalData: function (key) { return portalData(key); },
   uploadClip: function (key, d) { return uploadClip(key, d); },
   saveScan: function (key, d) { return once_(d.clientId, function () { return saveScan(key, d); }); },
   requestAssessment: function (key, d) { return once_(d.clientId, function () { return requestAssessment(key, d); }); },
   addCourse: function (key, d) { return once_(d.clientId, function () { return addCourse_(d); }); },
   retract: function (key, d) { return retract_(d); },
+  deleteEntry: function (key, d) { return deleteEntry_(d); },
   sendEntry: function (key, d) {
     const out = sendRows_([Number(d.row)], false);
     if (!out.sent.length) throw new Error(out.skipped.join(' ') || 'Not sent.');
@@ -613,6 +614,82 @@ function retract_(d) {
     }
   }
   return { row: row, status: isLog ? STATUS.RETRACTED : A_STATUS.RETRACTED, notified: notified };
+}
+
+/**
+ * Delete one logbook entry, assessment or course.
+ * d = { kind: 'log' | 'assess' | 'course', row, check, notify }
+ * `check` must match what the app showed (log: "date|scan type"; assess/course: the ID), so a row that moved is never deleted by mistake.
+ * A request still awaiting the supervisor is retracted first (optionally emailing them). Clips, certificates and signed PDFs
+ * that this app created inside the "POCUS Passport" Drive folder are moved to Drive's trash (recoverable for 30 days).
+ */
+function deleteEntry_(d) {
+  d = d || {};
+  const kind = d.kind === 'assess' ? 'assess' : d.kind === 'course' ? 'course' : 'log';
+  const sh = kind === 'log' ? logSheet_() : sheet_(kind === 'assess' ? ASSESS_SHEET : COURSES_SHEET);
+  const n = kind === 'log' ? LAST_COL : kind === 'assess' ? A_LAST : C_LAST;
+  const row = Number(d.row);
+  if (!(row >= FIRST_ROW) || row > sh.getLastRow()) throw new Error('Entry not found. Refresh the Passport tab and try again.');
+  const lock = LockService.getScriptLock(); const owned = lock.hasLock(); if (!owned) lock.waitLock(20000);
+  try {
+    let v = sh.getRange(row, 1, 1, n).getValues()[0];
+    const check = kind === 'log' ? fmtDate_(v[COL.date - 1], false) + '|' + v[COL.scanType - 1]
+      : String(v[(kind === 'assess' ? ACOL.id : CCOL.id) - 1]);
+    if (!d.check || String(d.check) !== check) throw new Error('This entry has changed in your sheet. Refresh the Passport tab and try again.');
+
+    let notified = '';
+    const stCol = kind === 'log' ? COL.status : kind === 'assess' ? ACOL.status : 0;
+    if (stCol && String(v[stCol - 1]) === (kind === 'log' ? STATUS.AWAITING : A_STATUS.AWAITING)) {
+      notified = retract_({ kind: kind, row: row, notify: !!d.notify }).notified;
+      v = sh.getRange(row, 1, 1, n).getValues()[0];
+    }
+
+    const links = kind === 'log' ? [v[COL.clips - 1], v[COL.ucatPdf - 1]]
+      : kind === 'assess' ? [v[ACOL.clips - 1], v[ACOL.pdf - 1]] : [v[CCOL.certs - 1]];
+    let trashed = 0, kept = 0;
+    const emptied = {};
+    links.forEach(function (cell) {
+      parseLinks_(cell).forEach(function (l) {
+        const f = appFile_(l.url);
+        if (!f) { kept++; return; }
+        try {
+          const parents = f.getParents(); const p = parents.hasNext() ? parents.next() : null;
+          f.setTrashed(true); trashed++;
+          if (p) emptied[p.getId()] = p;
+        } catch (err) { kept++; }
+      });
+    });
+    Object.keys(emptied).forEach(function (id) {      // remove a clip folder left empty (never the app's main folders)
+      const p = emptied[id];
+      try {
+        if (['Clips', 'Certificates', 'Signed assessments', DRIVE_ROOT].indexOf(p.getName()) < 0 && !p.getFiles().hasNext() && !p.getFolders().hasNext()) p.setTrashed(true);
+      } catch (err) { /* leave it */ }
+    });
+
+    const max = sh.getMaxRows();
+    sh.deleteRow(row);
+    if (sh.getMaxRows() < max) sh.insertRowsAfter(sh.getMaxRows(), 1);   // keep the sheet the same size
+    if (kind === 'log') sh.getRange(sh.getMaxRows(), COL.indicated).setValue(false);
+    SpreadsheetApp.flush();
+    const what = kind === 'log' ? 'Logbook entry (' + check.replace('|', ', ') + ')' : (kind === 'assess' ? 'Assessment ' : 'Course ') + check;
+    return { deleted: what, trashed: trashed, kept: kept, notified: notified };
+  } finally { if (!owned) lock.releaseLock(); }
+}
+
+/** The Drive file behind a link, only if it sits inside this app's "POCUS Passport" folder (so nothing else of yours is ever trashed). */
+function appFile_(url) {
+  const m = String(url).match(/\/d\/([\w-]{20,})/) || String(url).match(/[?&]id=([\w-]{20,})/);
+  if (!m) return null;
+  try {
+    const f = DriveApp.getFileById(m[1]);
+    let ps = f.getParents();
+    for (let depth = 0; depth < 6 && ps.hasNext(); depth++) {
+      const p = ps.next();
+      if (p.getName() === DRIVE_ROOT) return f;
+      ps = p.getParents();
+    }
+  } catch (err) { /* not accessible */ }
+  return null;
 }
 
 function retractSelectedLog() { retractSelected_(LOG_SHEET, 'log'); }

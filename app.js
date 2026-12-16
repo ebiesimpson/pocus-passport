@@ -2,7 +2,7 @@
    Entries are written to IndexedDB first, then sent; anything that can't be sent waits in a queue and retries. */
 (function () {
   'use strict';
-  var VERSION = '1.1.0';
+  var VERSION = '1.2.0';
   var LS_CONN = 'pp.conn', LS_DATA = 'pp.data';
   var CONN = null, D = null, FILES = { l: [], a: [], k: [] }, syncing = false, deferredInstall = null;
 
@@ -166,12 +166,14 @@
     $('m-log').innerHTML = d.recentLog.length ? d.recentLog.map(function (x) {
       var act = x.status === 'Awaiting supervisor' ? '<br><button class="act warn" data-act="retract-log" data-row="' + x.row + '">Retract</button>'
         : (x.status === 'Not sent' || x.status === 'Retracted' || x.status === 'Returned for revision') ? '<br><button class="act" data-act="send" data-row="' + x.row + '">Send for sign-off</button>' : '';
+      act += delBtn('log', x.row, x.date + '|' + x.type, x.status, x.type + ', ' + x.date);
       return '<tr><td>' + esc(x.date) + '</td><td>' + esc(x.type) + '</td><td>' + pill(x.status) + act + '</td><td>' + esc(x.rating) +
         (x.entrust ? '<br><span class="hint">' + esc(x.entrust) + '</span>' : '') +
         (/^https:\/\//.test(x.pdf || '') ? ' <a href="' + esc(x.pdf) + '" target="_blank" rel="noopener">UCAT PDF</a>' : '') + '</td></tr>';
     }).join('') : '<tr><td colspan="4"><i>No entries yet</i></td></tr>';
     $('m-assess').innerHTML = d.recentAssess.length ? d.recentAssess.map(function (x) {
       var act = x.status === 'Awaiting supervisor' && x.row ? '<br><button class="act warn" data-act="retract-assess" data-row="' + x.row + '">Retract</button>' : '';
+      if (x.row) act += delBtn('assess', x.row, x.id, x.status, x.id + ' (' + x.module + ', ' + x.type + ')');
       return '<tr><td>' + esc(x.date) + '</td><td>' + esc(x.module) + (x.form === 'UCAT' ? ' (UCAT)' : '') + ', ' + esc(x.type) + '</td><td>' + pill(x.status) + act + '</td><td>' +
         esc(x.outcome) + (/^https:\/\//.test(x.pdf) ? ' <a href="' + esc(x.pdf) + '" target="_blank" rel="noopener">PDF</a>' : '') + '</td></tr>';
     }).join('') : '<tr><td colspan="4"><i>No assessments yet</i></td></tr>';
@@ -180,7 +182,8 @@
     $('k-list').innerHTML = cs.length ? cs.map(function (c) {
       return '<div class="course"><b>' + esc(c.name) + '</b><div class="meta">' + esc([c.organiser, c.date, c.location, c.hours !== '' && c.hours != null ? c.hours + ' h' : ''].filter(Boolean).join(' · ')) + '</div>' +
         (c.modules ? '<div class="meta">Modules: ' + esc(c.modules) + '</div>' : '') +
-        (c.certs || []).filter(function (u) { return /^https:\/\//.test(u); }).map(function (u, i) { return '<a href="' + esc(u) + '" target="_blank" rel="noopener">Certificate' + ((c.certs.length > 1) ? ' ' + (i + 1) : '') + '</a> '; }).join('') + '</div>';
+        (c.certs || []).filter(function (u) { return /^https:\/\//.test(u); }).map(function (u, i) { return '<a href="' + esc(u) + '" target="_blank" rel="noopener">Certificate' + ((c.certs.length > 1) ? ' ' + (i + 1) : '') + '</a> '; }).join('') +
+        (c.row ? delBtn('course', c.row, c.id, '', c.name).replace('<br>', ' ') : '') + '</div>';
     }).join('') : '<p class="hint">No courses yet.</p>';
     if (!$('k-mods').children.length) {
       $('k-mods').innerHTML = (d.modules || []).concat(['General POCUS', 'Other']).map(function (m) { return '<label><input type="checkbox" value="' + esc(m) + '">' + esc(m) + '</label>'; }).join('');
@@ -293,11 +296,26 @@
     });
   }
 
-  /** Retract a request awaiting sign-off, or send an unsent/retracted/returned logbook entry. Needs a connection. */
+  function delBtn(kind, row, check, status, label) {
+    return '<br><button class="act del" data-act="del-' + kind + '" data-row="' + row + '" data-check="' + esc(check) + '" data-st="' + esc(status || '') + '" data-label="' + esc(label) + '">Delete</button>';
+  }
+
+  /** Retract a request awaiting sign-off, send an unsent/retracted/returned logbook entry, or delete an entry. Needs a connection. */
   function rowAction(act, row, btn) {
     if (!navigator.onLine) { alert('You are offline. Connect to the internet to do this.'); return; }
     var call, done;
-    if (act === 'send') {
+    if (act.indexOf('del-') === 0) {
+      var dk = act.slice(4), st = btn.getAttribute('data-st'), label = btn.getAttribute('data-label');
+      var noun = dk === 'log' ? 'logbook entry' : dk === 'assess' ? 'assessment' : 'course';
+      var signed = st === 'Approved' || st === 'Signed off';
+      var files = dk === 'course' ? 'its certificate' : 'its clips' + (signed ? ' and signed PDF' : '');
+      if (!confirm('Delete this ' + noun + '?\n\n' + label + '\n\nIt is removed from your sheet, and ' + files + ' move to Drive\'s trash (recoverable there for 30 days).' +
+        (signed ? '\n\nThis one is already SIGNED OFF. Deleting it removes that sign-off from your passport.' : ''))) return;
+      var dnotify = false;
+      if (st === 'Awaiting supervisor') dnotify = confirm('It is still waiting for your supervisor. Email them to say it has been withdrawn?\n\nOK = email them, Cancel = delete quietly');
+      call = api('deleteEntry', { kind: dk, row: row, check: btn.getAttribute('data-check'), notify: dnotify });
+      done = function (r) { alert('Deleted: ' + r.deleted + '.' + (r.trashed ? ' ' + r.trashed + ' file' + (r.trashed === 1 ? '' : 's') + ' moved to Drive\'s trash.' : '') + (r.notified ? ' Your supervisor (' + r.notified + ') has been told.' : '')); };
+    } else if (act === 'send') {
       if (!confirm('Send this logbook entry to your supervisor for sign-off?')) return;
       call = api('sendEntry', { row: row });
       done = function (r) { alert('Sent for sign-off: ' + r.sent); };
@@ -310,7 +328,7 @@
     }
     btn.disabled = true; btn.textContent = '...';
     call.then(function (r) { done(r); loadData(); })
-      .catch(function (e) { alert(e && e.message ? e.message : 'Could not reach the server. Try again.'); btn.disabled = false; btn.textContent = act === 'send' ? 'Send for sign-off' : 'Retract'; });
+      .catch(function (e) { alert(e && e.message ? e.message : 'Could not reach the server. Try again.'); btn.disabled = false; btn.textContent = act === 'send' ? 'Send for sign-off' : act.indexOf('del-') === 0 ? 'Delete' : 'Retract'; });
   }
 
   /* ---------------------------------------------------------------- connect */
