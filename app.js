@@ -2,9 +2,9 @@
    Entries are written to IndexedDB first, then sent; anything that can't be sent waits in a queue and retries. */
 (function () {
   'use strict';
-  var VERSION = '1.0.0';
+  var VERSION = '1.1.0';
   var LS_CONN = 'pp.conn', LS_DATA = 'pp.data';
-  var CONN = null, D = null, FILES = { l: [], a: [] }, syncing = false, deferredInstall = null;
+  var CONN = null, D = null, FILES = { l: [], a: [], k: [] }, syncing = false, deferredInstall = null;
 
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -85,14 +85,14 @@
       var f = item.files[i];
       onStep && onStep('Uploading ' + (i + 1) + ' of ' + item.files.length + '...');
       return blobToB64(f.blob)
-        .then(function (b64) { return api('uploadClip', { name: f.name, mime: f.type, data: b64, label: item.label }); })
+        .then(function (b64) { return api('uploadClip', { name: f.name, mime: f.type, data: b64, label: item.label, kind: item.kind === 'course' ? 'certificate' : 'clip' }); })
         .then(function (r) { item.uploaded.push(r.url); i++; return DB.put(item); })
         .then(next);
     }
     return next().then(function () {
       onStep && onStep('Saving...');
       var form = Object.assign({}, item.form, { clips: item.uploaded, clientId: item.id });
-      return api(item.kind === 'scan' ? 'saveScan' : 'requestAssessment', form);
+      return api(item.kind === 'scan' ? 'saveScan' : item.kind === 'course' ? 'addCourse' : 'requestAssessment', form);
     }).then(function (r) { return DB.del(item.id).then(function () { return r; }); });
   }
 
@@ -139,7 +139,7 @@
       $('q-empty').classList.toggle('hide', items.length > 0);
       $('q-list').innerHTML = items.map(function (x) {
         var f = x.form;
-        var what = x.kind === 'scan' ? 'Logbook: ' + f.scanType + ', ' + f.date : 'Assessment: ' + f.module + ' ' + (f.type || '') + ', ' + f.date;
+        var what = x.kind === 'scan' ? 'Logbook: ' + f.scanType + ', ' + f.date : x.kind === 'course' ? 'Course: ' + f.name + ', ' + f.start : 'Assessment: ' + f.module + ' ' + (f.type || '') + ', ' + f.date;
         return '<div class="q"><b>' + esc(what) + '</b><div class="hint">' + x.files.length + ' file(s), saved ' + esc(new Date(x.created).toLocaleString()) + '</div>' +
           (x.error ? '<div class="e">Not accepted: ' + esc(x.error) + '</div>' : '') +
           '<div class="a"><button data-del="' + esc(x.id) + '">Delete</button></div></div>';
@@ -164,12 +164,28 @@
       return '<tr><td>' + esc(c.module) + '</td><td class="n">' + c.logged + '</td><td class="n">' + c.approved + '</td><td class="n">' + c.adequate + '</td><td class="n">' + c.formative + '</td><td class="n">' + c.summative + '</td></tr>';
     }).join('');
     $('m-log').innerHTML = d.recentLog.length ? d.recentLog.map(function (x) {
-      return '<tr><td>' + esc(x.date) + '</td><td>' + esc(x.type) + '</td><td>' + pill(x.status) + '</td><td>' + esc(x.rating) + '</td></tr>';
+      var act = x.status === 'Awaiting supervisor' ? '<br><button class="act warn" data-act="retract-log" data-row="' + x.row + '">Retract</button>'
+        : (x.status === 'Not sent' || x.status === 'Retracted' || x.status === 'Returned for revision') ? '<br><button class="act" data-act="send" data-row="' + x.row + '">Send for sign-off</button>' : '';
+      return '<tr><td>' + esc(x.date) + '</td><td>' + esc(x.type) + '</td><td>' + pill(x.status) + act + '</td><td>' + esc(x.rating) +
+        (x.entrust ? '<br><span class="hint">' + esc(x.entrust) + '</span>' : '') +
+        (/^https:\/\//.test(x.pdf || '') ? ' <a href="' + esc(x.pdf) + '" target="_blank" rel="noopener">UCAT PDF</a>' : '') + '</td></tr>';
     }).join('') : '<tr><td colspan="4"><i>No entries yet</i></td></tr>';
     $('m-assess').innerHTML = d.recentAssess.length ? d.recentAssess.map(function (x) {
-      return '<tr><td>' + esc(x.date) + '</td><td>' + esc(x.module) + (x.form === 'UCAT' ? ' (UCAT)' : '') + ', ' + esc(x.type) + '</td><td>' + pill(x.status) + '</td><td>' +
+      var act = x.status === 'Awaiting supervisor' && x.row ? '<br><button class="act warn" data-act="retract-assess" data-row="' + x.row + '">Retract</button>' : '';
+      return '<tr><td>' + esc(x.date) + '</td><td>' + esc(x.module) + (x.form === 'UCAT' ? ' (UCAT)' : '') + ', ' + esc(x.type) + '</td><td>' + pill(x.status) + act + '</td><td>' +
         esc(x.outcome) + (/^https:\/\//.test(x.pdf) ? ' <a href="' + esc(x.pdf) + '" target="_blank" rel="noopener">PDF</a>' : '') + '</td></tr>';
     }).join('') : '<tr><td colspan="4"><i>No assessments yet</i></td></tr>';
+    var cs = d.courses || [];
+    $('k-total').textContent = cs.length ? '(' + cs.length + ' course' + (cs.length === 1 ? '' : 's') + (d.courseHours ? ', ' + d.courseHours + ' h' : '') + ')' : '';
+    $('k-list').innerHTML = cs.length ? cs.map(function (c) {
+      return '<div class="course"><b>' + esc(c.name) + '</b><div class="meta">' + esc([c.organiser, c.date, c.location, c.hours !== '' && c.hours != null ? c.hours + ' h' : ''].filter(Boolean).join(' · ')) + '</div>' +
+        (c.modules ? '<div class="meta">Modules: ' + esc(c.modules) + '</div>' : '') +
+        (c.certs || []).filter(function (u) { return /^https:\/\//.test(u); }).map(function (u, i) { return '<a href="' + esc(u) + '" target="_blank" rel="noopener">Certificate' + ((c.certs.length > 1) ? ' ' + (i + 1) : '') + '</a> '; }).join('') + '</div>';
+    }).join('') : '<p class="hint">No courses yet.</p>';
+    if (!$('k-mods').children.length) {
+      $('k-mods').innerHTML = (d.modules || []).concat(['General POCUS', 'Other']).map(function (m) { return '<label><input type="checkbox" value="' + esc(m) + '">' + esc(m) + '</label>'; }).join('');
+      $('k-mods').querySelectorAll('input').forEach(function (i) { i.addEventListener('change', function () { i.parentNode.classList.toggle('on', i.checked); }); });
+    }
     $('m-asof').textContent = d._at ? 'Updated ' + new Date(d._at).toLocaleString() : '';
   }
 
@@ -255,6 +271,48 @@
     });
   }
 
+  function saveCourse() {
+    var f = {
+      name: $('k-name').value.trim(), organiser: $('k-org').value.trim(), location: $('k-loc').value.trim(),
+      start: $('k-start').value, end: $('k-end').value, hours: $('k-hours').value.trim(), notes: $('k-notes').value.trim(),
+      modules: [].map.call(document.querySelectorAll('#k-mods input:checked'), function (i) { return i.value; })
+    };
+    if (!f.name) return msg('k-msg', 'Add the course name.');
+    if (!f.start) return msg('k-msg', 'Add the course date.');
+    if (f.end && f.end < f.start) return msg('k-msg', 'The end date is before the start date.');
+    if (f.hours && !/^\d+(\.\d+)?$/.test(f.hours)) return msg('k-msg', 'Hours should be a number, e.g. 8 or 7.5');
+    var max = (D ? D.maxMb : 20) * 1048576;
+    var big = FILES.k.filter(function (x) { return x.size > max; });
+    if (big.length) return msg('k-msg', big[0].name + ' is larger than ' + (D ? D.maxMb : 20) + ' MB.');
+    submit('course', f, FILES.k.slice(), 'Certificates', $('k-go'), 'k-msg', function (r, online) {
+      msg('k-msg', online ? 'Saved: ' + f.name + ' (' + r.id + ').' : 'No connection. Saved on this phone and will send automatically when you are back online.', online ? 'ok' : 'info');
+      ['k-name', 'k-org', 'k-loc', 'k-end', 'k-hours', 'k-notes'].forEach(function (id) { $(id).value = ''; });
+      document.querySelectorAll('#k-mods input').forEach(function (i) { i.checked = false; i.parentNode.classList.remove('on'); });
+      FILES.k = []; renderFiles('k');
+      if (online) loadData();
+    });
+  }
+
+  /** Retract a request awaiting sign-off, or send an unsent/retracted/returned logbook entry. Needs a connection. */
+  function rowAction(act, row, btn) {
+    if (!navigator.onLine) { alert('You are offline. Connect to the internet to do this.'); return; }
+    var call, done;
+    if (act === 'send') {
+      if (!confirm('Send this logbook entry to your supervisor for sign-off?')) return;
+      call = api('sendEntry', { row: row });
+      done = function (r) { alert('Sent for sign-off: ' + r.sent); };
+    } else {
+      var kind = act === 'retract-assess' ? 'assess' : 'log';
+      if (!confirm('Retract this ' + (kind === 'assess' ? 'assessment' : 'sign-off') + ' request? The link in your supervisor\'s email will stop working.')) return;
+      var notify = confirm('Also email your supervisor to say it has been withdrawn?\n\nOK = email them, Cancel = retract quietly');
+      call = api('retract', { kind: kind, row: row, notify: notify });
+      done = function (r) { alert('Retracted.' + (r.notified ? ' Your supervisor (' + r.notified + ') has been told.' : '') + (kind === 'log' ? ' You can edit it in your sheet and send it again.' : '')); };
+    }
+    btn.disabled = true; btn.textContent = '...';
+    call.then(function (r) { done(r); loadData(); })
+      .catch(function (e) { alert(e && e.message ? e.message : 'Could not reach the server. Try again.'); btn.disabled = false; btn.textContent = act === 'send' ? 'Send for sign-off' : 'Retract'; });
+  }
+
   /* ---------------------------------------------------------------- connect */
   function connect(link) {
     var c = parsePortalLink(link);
@@ -286,9 +344,9 @@
       b.onclick = function () {
         var tab = b.getAttribute('data-tab');
         document.querySelectorAll('nav.tabs button').forEach(function (x) { x.classList.toggle('on', x === b); });
-        ['log', 'assess', 'me', 'more'].forEach(function (t) { $('t-' + t).classList.toggle('hide', t !== tab); });
+        ['log', 'assess', 'courses', 'me', 'more'].forEach(function (t) { $('t-' + t).classList.toggle('hide', t !== tab); });
         window.scrollTo(0, 0);
-        if (tab === 'me') loadData();
+        if (tab === 'me' || tab === 'courses') loadData();
         if (tab === 'more') refreshQueue();
       };
     });
@@ -311,9 +369,13 @@
       if (rm) { var parts = rm.split(':'); FILES[parts[0]].splice(+parts[1], 1); renderFiles(parts[0]); }
       var del = e.target.getAttribute && e.target.getAttribute('data-del');
       if (del && confirm('Delete this unsent entry from the phone?')) DB.del(del).then(refreshQueue);
+      var act = e.target.getAttribute && e.target.getAttribute('data-act');
+      if (act) rowAction(act, Number(e.target.getAttribute('data-row')), e.target);
     });
     $('l-go').onclick = saveScan;
     $('a-go').onclick = requestAssessment;
+    $('k-go').onclick = saveCourse;
+    $('k-start').value = today();
     $('q-sync').onclick = function () { syncQueue(); };
     $('badge').onclick = function () { document.querySelector('nav.tabs button[data-tab=more]').click(); };
 

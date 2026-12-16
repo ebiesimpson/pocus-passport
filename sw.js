@@ -1,6 +1,6 @@
 /* POCUS Passport service worker: keeps the app shell available offline.
    Only same-origin GET requests are cached; calls to the Google backend always go to the network. */
-const CACHE = 'pocus-passport-v2';
+const CACHE = 'pocus-passport-v3';
 const SHELL = ['./', './index.html', './app.js', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './favicon.png'];
 

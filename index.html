@@ -53,7 +53,13 @@
     th { text-align: left; background: #f3f6fa; padding: 7px 4px; font-size: 11px; color: #444; } td { padding: 8px 4px; border-top: 1px solid #eef1f5; vertical-align: top; }
     .n { text-align: center; } .scroll { overflow-x: auto; }
     .pill { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11.5px; background: #eee; white-space: nowrap; }
-    .pill.Approved, .pill.Signed { background: #d9ead3; } .pill.Awaiting { background: #fce8b2; } .pill.Returned { background: #f4c7c3; }
+    .pill.Approved, .pill.Signed { background: #d9ead3; } .pill.Awaiting { background: #fce8b2; } .pill.Returned { background: #f4c7c3; } .pill.Retracted { background: #e0e0e0; color: #555; }
+    .act { border: 1px solid var(--line); background: #fff; color: var(--blue); border-radius: 6px; padding: 4px 8px; font-size: 12px; font-weight: 600; cursor: pointer; margin-top: 4px; white-space: nowrap; }
+    .act.warn { color: var(--bad); border-color: #e6b0aa; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; } .chips label { border: 1.5px solid var(--line); border-radius: 16px; padding: 7px 12px; font-size: 13.5px; cursor: pointer; }
+    .chips input { display: none; } .chips label.on { background: #e3ecf8; border-color: var(--blue); font-weight: 600; }
+    .course { border-top: 1px solid #eef1f5; padding: 10px 0; font-size: 13.5px; } .course:first-child { border-top: 0; }
+    .course b { font-size: 14px; } .course .meta { color: #555; font-size: 12.5px; margin-top: 2px; }
     .q { border: 1px solid #eef1f5; border-radius: 8px; padding: 10px; margin-top: 8px; font-size: 13.5px; } .q .e { color: var(--bad); font-size: 12.5px; margin-top: 4px; }
     .q .a { display: flex; gap: 8px; margin-top: 8px; } .q .a button { flex: 1; padding: 8px; border-radius: 6px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
     .hide { display: none !important; }
@@ -182,6 +188,43 @@
       </div>
     </section>
 
+    <!-- COURSES -->
+    <section id="t-courses" class="hide">
+      <div class="card">
+        <h2>Add an ultrasound course or workshop</h2>
+        <label class="f" for="k-name">Course / workshop name</label>
+        <input type="text" id="k-name" placeholder="e.g. EMUGS POCUS Core Workshop">
+        <div class="row">
+          <div><label class="f" for="k-org">Organiser</label><input type="text" id="k-org" placeholder="e.g. CMC Vellore EM, EMUGS"></div>
+          <div><label class="f" for="k-loc">Location</label><input type="text" id="k-loc" placeholder="City / online"></div>
+        </div>
+        <div class="row">
+          <div><label class="f" for="k-start">Start date</label><input type="date" id="k-start"></div>
+          <div><label class="f" for="k-end">End date <span class="hint">(if more than a day)</span></label><input type="date" id="k-end"></div>
+          <div style="max-width:120px"><label class="f" for="k-hours">Hours</label><input type="text" id="k-hours" inputmode="decimal" placeholder="e.g. 8"></div>
+        </div>
+        <label class="f">Modules covered</label>
+        <div class="chips" id="k-mods"></div>
+        <label class="f" for="k-notes">Notes <span class="hint">(optional)</span></label>
+        <textarea id="k-notes" placeholder="e.g. hands-on stations, faculty, CME points"></textarea>
+      </div>
+      <div class="card">
+        <h2>Certificate</h2>
+        <div class="pick">
+          <label><input type="file" accept="image/*" capture="environment" data-add="k">&#128247; Photo</label>
+          <label><input type="file" accept="application/pdf,image/*" multiple data-add="k">&#128193; Choose PDF / image</label>
+        </div>
+        <div class="flist" id="k-flist"></div>
+        <p class="hint">Saved privately in your Drive (POCUS Passport &gt; Certificates) and linked in the Courses tab of your sheet.</p>
+        <button class="go" id="k-go">Save course</button>
+        <div class="msg" id="k-msg"></div>
+      </div>
+      <div class="card">
+        <h2>Courses attended <span class="hint" id="k-total"></span></h2>
+        <div id="k-list"><p class="hint">No courses yet.</p></div>
+      </div>
+    </section>
+
     <!-- PASSPORT -->
     <section id="t-me" class="hide">
       <div class="card">
@@ -189,7 +232,7 @@
         <div class="scroll"><table><thead><tr><th>Module</th><th class="n">Logged</th><th class="n">Signed</th><th class="n">Adequate</th><th class="n">Formative</th><th class="n">Summ. pass</th></tr></thead><tbody id="m-counts"></tbody></table></div>
         <p class="hint" style="margin:8px 0 0" id="m-asof"></p>
       </div>
-      <div class="card"><h2>Recent logbook entries</h2><table><thead><tr><th>Date</th><th>Scan</th><th>Status</th><th>Rating</th></tr></thead><tbody id="m-log"></tbody></table></div>
+      <div class="card"><h2>Recent logbook entries</h2><table><thead><tr><th>Date</th><th>Scan</th><th>Status</th><th>Rating / UCAT</th></tr></thead><tbody id="m-log"></tbody></table></div>
       <div class="card"><h2>Assessments</h2><table><thead><tr><th>Date</th><th>Assessment</th><th>Status</th><th>Outcome</th></tr></thead><tbody id="m-assess"></tbody></table></div>
     </section>
 
@@ -218,6 +261,7 @@
   <nav class="tabs">
     <button class="on" data-tab="log"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Log</button>
     <button data-tab="assess"><svg viewBox="0 0 24 24"><path d="M9 4h6v3H9zM7 5H5v15h14V5h-2M8 12l3 3 5-6"/></svg>Assess</button>
+    <button data-tab="courses"><svg viewBox="0 0 24 24"><path d="M3 8l9-4 9 4-9 4-9-4zM7 10v5c0 1.5 2.5 3 5 3s5-1.5 5-3v-5M21 8v6"/></svg>Courses</button>
     <button data-tab="me"><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Passport</button>
     <button data-tab="more"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>More</button>
   </nav>

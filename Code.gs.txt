@@ -23,9 +23,10 @@ const COL = {
   otherType: 8, interp: 9, gold: 10, learning: 11,
   supInitials: 12, assessment: 13, comments: 14,
   clips: 15, supName: 16, supEmail: 17, status: 18, sentOn: 19, reviewedOn: 20,
-  signedBy: 21, token: 22
+  signedBy: 21, token: 22,
+  ucatEntrust: 23, ucatSummary: 24, ucatPdf: 25, ucatRatings: 26
 };
-const LAST_COL = COL.token;
+const LAST_COL = COL.ucatRatings;
 
 // Assessments register columns (1-based)
 const ACOL = {
@@ -36,8 +37,13 @@ const ACOL = {
 };
 const A_LAST = ACOL.token;
 
-const STATUS = { NOT_SENT: 'Not sent', AWAITING: 'Awaiting supervisor', APPROVED: 'Approved', RETURNED: 'Returned for revision' };
-const A_STATUS = { AWAITING: 'Awaiting supervisor', SIGNED: 'Signed off' };
+const STATUS = { NOT_SENT: 'Not sent', AWAITING: 'Awaiting supervisor', APPROVED: 'Approved', RETURNED: 'Returned for revision', RETRACTED: 'Retracted' };
+const A_STATUS = { AWAITING: 'Awaiting supervisor', SIGNED: 'Signed off', RETRACTED: 'Retracted' };
+
+// Courses tab (1-based columns)
+const COURSES_SHEET = 'Courses';
+const CCOL = { id: 1, addedOn: 2, name: 3, organiser: 4, start: 5, end: 6, location: 7, hours: 8, modules: 9, certs: 10, notes: 11 };
+const C_LAST = CCOL.notes;
 const ASSESSMENTS = ['3 - Adequate', '2 - Technical Issues', '1 - False Neg', '0 - False Pos'];
 const SCAN_TYPES = ['AAA', 'eFAST', 'FELS', 'Lung', 'Needle Guidance', 'Other'];
 const MODULES = ['AAA', 'eFAST', 'FELS', 'Lung', 'Needle Guidance'];           // as on the Cover Page
@@ -51,8 +57,10 @@ function onOpen() {
     .addItem('Send selected logbook entries for approval', 'sendSelected')
     .addItem('Send all unsent logbook entries', 'sendAllUnsent')
     .addItem('Resend reminder for selected logbook entries', 'remindSelected')
+    .addItem('Retract selected logbook requests', 'retractSelectedLog')
     .addSeparator()
     .addItem('Resend reminder for selected assessments', 'remindAssessments')
+    .addItem('Retract selected assessment requests', 'retractSelectedAssess')
     .addSeparator()
     .addItem('Check setup / show my portal link', 'checkSetup')
     .addToUi();
@@ -92,11 +100,18 @@ function doPost(e) {
 }
 
 const APP_API_ = {
-  ping: function () { const s = getSettings_(); return { candidate: s.candidateName, hospital: s.hospital, version: 2 }; },
+  ping: function () { const s = getSettings_(); return { candidate: s.candidateName, hospital: s.hospital, version: 3 }; },
   portalData: function (key) { return portalData(key); },
   uploadClip: function (key, d) { return uploadClip(key, d); },
   saveScan: function (key, d) { return once_(d.clientId, function () { return saveScan(key, d); }); },
-  requestAssessment: function (key, d) { return once_(d.clientId, function () { return requestAssessment(key, d); }); }
+  requestAssessment: function (key, d) { return once_(d.clientId, function () { return requestAssessment(key, d); }); },
+  addCourse: function (key, d) { return once_(d.clientId, function () { return addCourse_(d); }); },
+  retract: function (key, d) { return retract_(d); },
+  sendEntry: function (key, d) {
+    const out = sendRows_([Number(d.row)], false);
+    if (!out.sent.length) throw new Error(out.skipped.join(' ') || 'Not sent.');
+    return { sent: out.sent[0] };
+  }
 };
 
 /** Run fn once per client id (protects against duplicates when the app retries after a dropped connection). */
@@ -136,16 +151,25 @@ function portalData(key) {
     };
   });
   const recentLog = lv.slice(-15).reverse().map(function (x) {
-    return { row: x.row, date: fmtDate_(x.v[COL.date - 1], false), type: x.v[COL.scanType - 1], status: x.v[COL.status - 1] || STATUS.NOT_SENT, rating: x.v[COL.assessment - 1] || '' };
+    return { row: x.row, date: fmtDate_(x.v[COL.date - 1], false), type: x.v[COL.scanType - 1], status: x.v[COL.status - 1] || STATUS.NOT_SENT,
+      rating: x.v[COL.assessment - 1] || '', entrust: x.v[COL.ucatEntrust - 1] || '', pdf: x.v[COL.ucatPdf - 1] || '', supName: x.v[COL.supName - 1] || '' };
   });
   const recentAssess = av.slice(-10).reverse().map(function (x) {
-    return { id: x.v[ACOL.id - 1], module: x.v[ACOL.module - 1], form: x.v[ACOL.form - 1], type: x.v[ACOL.type - 1],
+    return { row: x.row, id: x.v[ACOL.id - 1], module: x.v[ACOL.module - 1], form: x.v[ACOL.form - 1], type: x.v[ACOL.type - 1],
       date: fmtDate_(x.v[ACOL.date - 1], false), status: x.v[ACOL.status - 1], outcome: x.v[ACOL.outcome - 1] || '', pdf: x.v[ACOL.pdf - 1] || '' };
   });
+  const cv = dataRows_(sheet_(COURSES_SHEET), C_LAST).filter(function (x) { return x.v[CCOL.id - 1] !== ''; });
+  const courses = cv.slice().reverse().map(function (x) {
+    const end = x.v[CCOL.end - 1];
+    return { row: x.row, id: x.v[CCOL.id - 1], name: x.v[CCOL.name - 1], organiser: x.v[CCOL.organiser - 1],
+      date: fmtDate_(x.v[CCOL.start - 1], false) + (end !== '' ? ' to ' + fmtDate_(end, false) : ''), location: x.v[CCOL.location - 1],
+      hours: x.v[CCOL.hours - 1], modules: x.v[CCOL.modules - 1], certs: parseLinks_(x.v[CCOL.certs - 1]).map(function (c) { return c.url; }) };
+  });
+  const courseHours = cv.reduce(function (t, x) { const h = Number(x.v[CCOL.hours - 1]); return t + (isNaN(h) ? 0 : h); }, 0);
   return {
     candidate: s.candidateName, hospital: s.hospital, supName: s.supName, supEmail: s.supEmail,
     scanTypes: SCAN_TYPES, modules: MODULES, maxMb: MAX_UPLOAD_MB,
-    counts: counts, recentLog: recentLog, recentAssess: recentAssess
+    counts: counts, recentLog: recentLog, recentAssess: recentAssess, courses: courses, courseHours: courseHours
   };
 }
 
@@ -154,15 +178,18 @@ function uploadClip(key, f) {
   requireKey_(key);
   f = f || {};
   const mime = String(f.mime || '');
-  if (!/^(video|image)\//.test(mime)) throw new Error(f.name + ': only video or image files can be uploaded.');
+  const cert = f.kind === 'certificate';
+  if (!(/^(video|image)\//.test(mime) || (cert && mime === 'application/pdf'))) {
+    throw new Error(f.name + (cert ? ': certificates must be a PDF or an image.' : ': only video or image files can be uploaded.'));
+  }
   const bytes = Utilities.base64Decode(String(f.data || ''));
   if (bytes.length > MAX_UPLOAD_MB * 1024 * 1024) throw new Error(f.name + ' is larger than ' + MAX_UPLOAD_MB + ' MB.');
   const label = String(f.label || 'Unsorted').replace(/[\\\/:*?"<>|]/g, '-').slice(0, 80);
-  const folder = folder_([DRIVE_ROOT, 'Clips', label]);
+  const folder = folder_(cert ? [DRIVE_ROOT, 'Certificates'] : [DRIVE_ROOT, 'Clips', label]);
   const safeName = String(f.name || 'clip').replace(/[\\\/:*?"<>|]/g, '-').slice(0, 120);
   const file = folder.createFile(Utilities.newBlob(bytes, mime, safeName));
   let shared = 'private';
-  if (getSettings_().clipSharing !== 'Supervisor only') {
+  if (!cert && getSettings_().clipSharing !== 'Supervisor only') {
     try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); shared = 'link'; } catch (err) { shared = 'private'; }
   }
   return { url: file.getUrl(), name: safeName, shared: shared };
@@ -309,11 +336,14 @@ function sendRows_(rows, isReminder) {
 
 function reviewPage_(token) {
   const found = findByToken_(logSheet_(), COL.token, LAST_COL, token);
-  if (!found) return simplePage_('Link not valid', 'This sign-off link is not valid, or the candidate has since sent a newer one. Please use the most recent email.');
+  if (!found) {
+    if (findByToken_(logSheet_(), COL.token, LAST_COL, 'RETRACTED:' + token)) return simplePage_('Request withdrawn', 'The candidate has withdrawn this sign-off request. No action is needed.');
+    return simplePage_('Link not valid', 'This sign-off link is not valid, or the candidate has since sent a newer one. Please use the most recent email.');
+  }
   const v = found.values, status = String(v[COL.status - 1] || '');
   if (status !== STATUS.AWAITING) return simplePage_('Already reviewed', 'This entry is already marked "' + status + '" (' + fmtDate_(v[COL.reviewedOn - 1], true) + '). No further action is needed.');
   const t = HtmlService.createTemplateFromFile('Review');
-  t.token = token; t.entry = entryView_(v, getSettings_()); t.assessments = ASSESSMENTS;
+  t.token = token; t.entry = entryView_(v, getSettings_()); t.assessments = ASSESSMENTS; t.ucat = MODULE_FORMS.UCAT;
   return t.evaluate().setTitle('POCUS Passport sign-off').addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
@@ -332,30 +362,59 @@ function submitReview(token, f) {
     const initials = String(f.initials || '').trim().toUpperCase().slice(0, 6);
     const assessment = String(f.assessment || '');
     const comments = String(f.comments || '').trim().slice(0, 2000);
+    const qual = String(f.qual || '').trim().slice(0, 120);
+    const def = MODULE_FORMS.UCAT;
+    const ratings = (f.ratings || []).map(String);
+    const entrust = String(f.entrustment || '');
     if (!decision) throw new Error('Choose Approve or Return for revision.');
     if (!email || email !== String(v[COL.supEmail - 1] || '').trim().toLowerCase()) throw new Error('That email does not match the supervisor this entry was sent to. Enter the address the email arrived at.');
     if (!name) throw new Error('Enter your name.');
     if (!initials) throw new Error('Enter your initials.');
     if (decision === STATUS.APPROVED && ASSESSMENTS.indexOf(assessment) < 0) throw new Error('Choose a qualitative assessment.');
+    if (decision === STATUS.APPROVED) {
+      if (ratings.length !== def.domains.length || ratings.some(function (r) { return def.scale.indexOf(r) < 0; })) throw new Error('Rate all four competency domains.');
+      if (def.entrustment.indexOf(entrust) < 0) throw new Error('Choose the entrustment score.');
+      if (!qual) throw new Error('Enter your qualifications.');
+    }
     if (decision === STATUS.RETURNED && !comments) throw new Error('Add a comment so the candidate knows what to fix.');
 
     const sh = logSheet_();
+    const now = new Date();
     sh.getRange(row, COL.supInitials).setValue(initials);
     if (ASSESSMENTS.indexOf(assessment) >= 0) sh.getRange(row, COL.assessment).setValue(assessment);
     if (comments) sh.getRange(row, COL.comments).setValue(comments);
     sh.getRange(row, COL.supName).setValue(name);
     sh.getRange(row, COL.status).setValue(decision);
-    sh.getRange(row, COL.reviewedOn).setValue(new Date());
-    sh.getRange(row, COL.signedBy).setValue(name + ' <' + email + '>');
+    sh.getRange(row, COL.reviewedOn).setValue(now);
+    sh.getRange(row, COL.signedBy).setValue(name + (qual ? ', ' + qual : '') + ' <' + email + '>');
     SpreadsheetApp.flush();
 
     const s = getSettings_(), e = entryView_(v, s);
+    let pdf = null, summary = '';
+    if (decision === STATUS.APPROVED) {
+      const record = { domains: def.domains.map(function (d, i) { return { domain: d.domain, rating: ratings[i] }; }), overall: '', entrustment: entrust };
+      summary = def.domains.map(function (d, i) { return d.domain + ': ' + shortScale_(ratings[i]); }).join('; ');
+      const a = { id: 'LOG-' + row, candidate: s.candidateName, module: e.scanType, form: 'UCAT', type: 'Formative (logbook scan)', date: e.date, hospital: s.hospital, procedure: '' };
+      const signer = { name: name, qual: qual, email: email, at: now, id: String(token).slice(0, 8).toUpperCase() };
+      pdf = Utilities.newBlob(assessmentPdfHtml_(a, def, record, 'Approved. Qualitative assessment: ' + assessment, comments, signer), 'text/html', 'form.html')
+        .getAs('application/pdf')
+        .setName('Logbook row ' + row + ' ' + e.scanType + ' ' + Utilities.formatDate(now, tz_(), 'yyyy-MM-dd') + ' UCAT (signed).pdf');
+      const file = folder_([DRIVE_ROOT, 'Signed assessments']).createFile(pdf);
+      sh.getRange(row, COL.ucatEntrust).setValue(entrust);
+      sh.getRange(row, COL.ucatSummary).setValue(summary);
+      sh.getRange(row, COL.ucatPdf).setValue(file.getUrl());
+      sh.getRange(row, COL.ucatRatings).setValue(JSON.stringify(record));
+      SpreadsheetApp.flush();
+    }
     if (isEmail_(s.candidateEmail)) {
       MailApp.sendEmail({
         to: s.candidateEmail,
         subject: 'POCUS Passport: ' + decision + ' (' + e.scanType + ', ' + e.date + ')',
-        htmlBody: wrap_('<p><b>' + esc_(decision) + '</b> by ' + esc_(name) + '</p><p>Logbook row ' + row + ': ' + esc_(e.scanType) + ', ' + esc_(e.date) + '</p>' +
+        attachments: pdf ? [pdf] : [],
+        htmlBody: wrap_('<p><b>' + esc_(decision) + '</b> by ' + esc_(name) + (qual ? ', ' + esc_(qual) : '') + '</p><p>Logbook row ' + row + ': ' + esc_(e.scanType) + ', ' + esc_(e.date) + '</p>' +
           (assessment ? '<p>Qualitative assessment: <b>' + esc_(assessment) + '</b></p>' : '') +
+          (entrust ? '<p>Entrustment: <b>' + esc_(entrust) + '</b><br>' + esc_(summary) + '</p>' : '') +
+          (pdf ? '<p>The signed competency assessment form is attached.</p>' : '') +
           (comments ? '<p>Comments:<br><span style="white-space:pre-wrap">' + esc_(comments) + '</span></p>' : '') +
           (decision === STATUS.RETURNED ? '<p>Update the entry in the Logbook tab, then send it again from the POCUS Passport menu.</p>' : '') +
           '<p><a href="' + SpreadsheetApp.getActive().getUrl() + '">Open your logbook</a></p>')
@@ -404,7 +463,10 @@ function sendAssessmentEmail_(row, isReminder) {
 
 function assessPage_(token) {
   const found = findByToken_(sheet_(ASSESS_SHEET), ACOL.token, A_LAST, token);
-  if (!found) return simplePage_('Link not valid', 'This assessment link is not valid. Please use the most recent email from the candidate.');
+  if (!found) {
+    if (findByToken_(sheet_(ASSESS_SHEET), ACOL.token, A_LAST, 'RETRACTED:' + token)) return simplePage_('Request withdrawn', 'The candidate has withdrawn this assessment request. No action is needed.');
+    return simplePage_('Link not valid', 'This assessment link is not valid. Please use the most recent email from the candidate.');
+  }
   const v = found.values;
   if (v[ACOL.status - 1] !== A_STATUS.AWAITING) return simplePage_('Already signed', 'This assessment was signed on ' + fmtDate_(v[ACOL.reviewedOn - 1], true) + '. No further action is needed.');
   const t = HtmlService.createTemplateFromFile('Assess');
@@ -509,12 +571,107 @@ function assessmentPdfHtml_(a, def, rec, outcome, comments, signer) {
     '</body></html>';
 }
 
+/* ================================================================== retract */
+
+/** Withdraw a request that is still awaiting the supervisor. The emailed link stops working at once. */
+function retract_(d) {
+  d = d || {};
+  const isLog = d.kind !== 'assess';
+  const sh = isLog ? logSheet_() : sheet_(ASSESS_SHEET);
+  const row = Number(d.row);
+  if (!(row >= FIRST_ROW) || row > sh.getLastRow()) throw new Error('Entry not found.');
+  const stCol = isLog ? COL.status : ACOL.status, tkCol = isLog ? COL.token : ACOL.token;
+  const lock = LockService.getScriptLock(); const owned = lock.hasLock(); if (!owned) lock.waitLock(20000);
+  let v;
+  try {
+    v = sh.getRange(row, 1, 1, isLog ? LAST_COL : A_LAST).getValues()[0];
+    if (String(v[stCol - 1]) !== (isLog ? STATUS.AWAITING : A_STATUS.AWAITING)) {
+      throw new Error('Only requests still awaiting the supervisor can be retracted (this one is "' + (v[stCol - 1] || STATUS.NOT_SENT) + '").');
+    }
+    const tok = String(v[tkCol - 1] || '');
+    sh.getRange(row, tkCol).setValue(tok ? 'RETRACTED:' + tok : '');
+    sh.getRange(row, stCol).setValue(isLog ? STATUS.RETRACTED : A_STATUS.RETRACTED);
+    SpreadsheetApp.flush();
+  } finally { if (!owned) lock.releaseLock(); }
+
+  let notified = '';
+  if (d.notify) {
+    const s = getSettings_();
+    const to = String(v[(isLog ? COL.supEmail : ACOL.supEmail) - 1] || '').trim();
+    const what = isLog ? (function (e) { return 'logbook entry (' + e.scanType + ', ' + e.date + ')'; })(entryView_(v, s))
+      : (function (a) { return a.type.toLowerCase() + ' assessment (' + a.formTitleShort + ', ' + a.date + ')'; })(assessView_(v, s));
+    if (isEmail_(to)) {
+      MailApp.sendEmail({
+        to: to,
+        subject: 'Withdrawn: POCUS Passport ' + what + ' (' + (s.candidateName || 'candidate') + ')',
+        htmlBody: wrap_('<p>Dear ' + esc_(v[(isLog ? COL.supName : ACOL.supName) - 1] || 'Supervisor') + ',</p><p>' + esc_(s.candidateName || 'The candidate') +
+          ' has withdrawn the sign-off request for this ' + esc_(what) + '.</p><p>No action is needed, and the earlier link no longer works. Thank you.</p>'),
+        replyTo: s.candidateEmail,
+        name: (s.candidateName || 'POCUS Passport') + ' (POCUS Passport)'
+      });
+      notified = to;
+    }
+  }
+  return { row: row, status: isLog ? STATUS.RETRACTED : A_STATUS.RETRACTED, notified: notified };
+}
+
+function retractSelectedLog() { retractSelected_(LOG_SHEET, 'log'); }
+function retractSelectedAssess() { retractSelected_(ASSESS_SHEET, 'assess'); }
+function retractSelected_(sheetName, kind) {
+  const rows = selectedRows_(sheetName);
+  if (!rows.length) return;
+  const ui = SpreadsheetApp.getUi();
+  const ans = ui.alert('POCUS Passport', 'Retract ' + rows.length + ' request(s)? The supervisor\'s link stops working.\n\nAlso email the supervisor to say it has been withdrawn?\n(Yes = retract and email, No = retract quietly, Cancel = do nothing)', ui.ButtonSet.YES_NO_CANCEL);
+  if (ans !== ui.Button.YES && ans !== ui.Button.NO) return;
+  const out = { sent: [], skipped: [] };
+  rows.forEach(function (r) {
+    try {
+      const x = retract_({ kind: kind, row: r, notify: ans === ui.Button.YES });
+      out.sent.push('Row ' + r + (x.notified ? ' (emailed ' + x.notified + ')' : ''));
+    } catch (e) { out.skipped.push('Row ' + r + ': ' + e.message); }
+  });
+  report_(out, 'Retracted', 'Not retracted');
+}
+
+/* ================================================================== courses */
+
+function addCourse_(d) {
+  d = d || {};
+  const name = String(d.name || '').trim();
+  if (!name) throw new Error('Add the course name.');
+  if (!d.start) throw new Error('Add the course date.');
+  let hours = '';
+  if (d.hours !== '' && d.hours != null) {
+    hours = Number(d.hours);
+    if (isNaN(hours) || hours < 0 || hours > 500) throw new Error('Hours must be a number between 0 and 500.');
+  }
+  const mods = (d.modules || []).map(String).filter(function (m) { return m.trim(); }).join(', ');
+  const sh = sheet_(COURSES_SHEET);
+  const lock = LockService.getScriptLock(); const owned = lock.hasLock(); if (!owned) lock.waitLock(20000);
+  let row, id;
+  try {
+    row = firstFreeRow_(sh, [CCOL.id], C_LAST);
+    id = 'C-' + Utilities.formatDate(new Date(), tz_(), 'yyMMdd') + '-' + ('00' + (row - FIRST_ROW + 1)).slice(-3);
+    const vals = [];
+    vals[CCOL.id - 1] = id; vals[CCOL.addedOn - 1] = new Date(); vals[CCOL.name - 1] = name;
+    vals[CCOL.organiser - 1] = String(d.organiser || '').trim(); vals[CCOL.start - 1] = parseDate_(d.start);
+    vals[CCOL.end - 1] = d.end ? parseDate_(d.end) : ''; vals[CCOL.location - 1] = String(d.location || '').trim();
+    vals[CCOL.hours - 1] = hours; vals[CCOL.modules - 1] = mods; vals[CCOL.certs - 1] = (d.clips || []).join('\n');
+    vals[CCOL.notes - 1] = String(d.notes || '').trim();
+    for (let i = 0; i < C_LAST; i++) if (vals[i] === undefined) vals[i] = '';
+    sh.getRange(row, 1, 1, C_LAST).setValues([vals]);
+    SpreadsheetApp.flush();
+  } finally { if (!owned) lock.releaseLock(); }
+  return { id: id, row: row };
+}
+
 /* ================================================================== setup */
 
 function checkSetup() {
   const issues = [], ok = [];
   const ss = SpreadsheetApp.getActive();
   [LOG_SHEET, ASSESS_SHEET, SETTINGS_SHEET].forEach(function (n) { if (!ss.getSheetByName(n)) issues.push('Tab "' + n + '" not found.'); });
+  try { schema_(); ok.push('Logbook UCAT columns and Courses tab ready.'); } catch (err) { issues.push('Could not add the new columns/tab: ' + err.message); }
   if (typeof MODULE_FORMS === 'undefined') issues.push('Modules.gs is missing: add it as a script file named Modules.');
   let s = getSettings_();
   if (!s.portalKey) { setSetting_('Candidate portal key', Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 8)); s = getSettings_(); ok.push('Created your private portal key.'); }
@@ -537,7 +694,44 @@ function checkSetup() {
 
 /* ================================================================== helpers */
 
+let SCHEMA_OK_ = false;
+function schema_() {
+  if (SCHEMA_OK_) return;
+  SCHEMA_OK_ = true;
+  const ss = SpreadsheetApp.getActive();
+  const log = ss.getSheetByName(LOG_SHEET);
+  if (log) {
+    if (log.getMaxColumns() < LAST_COL) log.insertColumnsAfter(log.getMaxColumns(), LAST_COL - log.getMaxColumns());
+    if (String(log.getRange(2, COL.ucatEntrust).getValue()) !== 'UCAT Entrustment') {
+      log.getRange(2, COL.ucatEntrust, 1, 4)
+        .setValues([['UCAT Entrustment', 'UCAT Domain Ratings', 'Signed UCAT Form (PDF)', 'UCAT data (do not edit)']])
+        .setFontFamily('Arial').setFontWeight('bold').setFontColor('#ffffff').setBackground('#073763')
+        .setWrap(true).setVerticalAlignment('middle').setHorizontalAlignment('center');
+      log.setColumnWidth(COL.ucatEntrust, 170); log.setColumnWidth(COL.ucatSummary, 260); log.setColumnWidth(COL.ucatPdf, 220);
+      log.hideColumns(COL.ucatRatings);
+    }
+  }
+  if (!ss.getSheetByName(COURSES_SHEET)) {
+    const asg = ss.getSheetByName(ASSESS_SHEET);
+    const c = ss.insertSheet(COURSES_SHEET, asg ? asg.getIndex() : ss.getNumSheets());
+    c.getRange(1, 1, 1, C_LAST).merge().setValue('ULTRASOUND COURSES & WORKSHOPS ATTENDED')
+      .setFontFamily('Arial').setFontSize(12).setFontWeight('bold').setFontColor('#ffffff').setBackground('#073763');
+    c.getRange(2, 1, 1, C_LAST).setValues([['Course ID', 'Added On', 'Course / Workshop Name', 'Organiser', 'Start Date', 'End Date', 'Location',
+      'Hours (CME)', 'Modules Covered', 'Certificate (Drive link)', 'Notes']])
+      .setFontFamily('Arial').setFontWeight('bold').setFontColor('#ffffff').setBackground('#1c4587').setWrap(true)
+      .setVerticalAlignment('middle').setHorizontalAlignment('center');
+    [12, 15, 34, 24, 13, 13, 20, 10, 26, 34, 30].forEach(function (w, i) { c.setColumnWidth(i + 1, w * 7); });
+    c.setFrozenRows(2);
+    c.getRange(3, CCOL.addedOn, 500, 1).setNumberFormat('dd-mmm-yyyy hh:mm');
+    c.getRange(3, CCOL.start, 500, 2).setNumberFormat('dd-mmm-yyyy');
+    c.getRange(3, 1, 500, C_LAST).setFontFamily('Arial').setFontSize(10).setVerticalAlignment('top');
+    c.getRange(3, CCOL.certs, 500, 1).setWrap(true);
+    c.setTabColor('#70ad47');
+  }
+}
+
 function sheet_(name) {
+  schema_();
   const sh = SpreadsheetApp.getActive().getSheetByName(name);
   if (!sh) throw new Error('Tab "' + name + '" not found.');
   return sh;
@@ -706,10 +900,10 @@ function simplePage_(title, msg) {
     esc_(title) + '</h2><p>' + esc_(msg) + '</p></div>').setTitle('POCUS Passport').addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
-function report_(out) {
+function report_(out, okTitle, badTitle) {
   let msg = '';
-  if (out.sent.length) msg += 'Sent (' + out.sent.length + '):\n- ' + out.sent.join('\n- ') + '\n\n';
-  if (out.skipped.length) msg += 'Not sent:\n- ' + out.skipped.join('\n- ');
+  if (out.sent.length) msg += (okTitle || 'Sent') + ' (' + out.sent.length + '):\n- ' + out.sent.join('\n- ') + '\n\n';
+  if (out.skipped.length) msg += (badTitle || 'Not sent') + ':\n- ' + out.skipped.join('\n- ');
   alert_(msg || 'Nothing to do.');
 }
 
