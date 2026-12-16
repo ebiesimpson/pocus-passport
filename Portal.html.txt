@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <style>
+    body { font-family: Arial, sans-serif; color: #222; background: #f4f6f9; margin: 0; }
+    header { background: #073763; color: #fff; padding: 14px 16px 0; }
+    header h1 { font-size: 18px; margin: 0; } header .who { font-size: 12.5px; opacity: .85; margin: 3px 0 10px; }
+    nav { display: flex; gap: 2px; }
+    nav button { flex: 1; background: transparent; color: #cfe0f5; border: 0; padding: 10px 4px; font-size: 14px; font-weight: bold; border-bottom: 3px solid transparent; cursor: pointer; }
+    nav button.on { color: #fff; border-bottom-color: #fff; }
+    .wrap { max-width: 720px; margin: 0 auto; padding: 14px; }
+    .card { background: #fff; border-radius: 8px; padding: 16px 18px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    h2 { color: #1c4587; font-size: 15px; margin: 0 0 8px; }
+    label.f { display: block; font-weight: bold; font-size: 13.5px; margin: 12px 0 5px; }
+    .hint { color: #666; font-size: 12px; font-weight: normal; }
+    input[type=text], input[type=email], input[type=date], select, textarea { width: 100%; box-sizing: border-box; padding: 10px; font-size: 15px; border: 1px solid #c9d1dc; border-radius: 6px; font-family: inherit; background: #fff; }
+    textarea { min-height: 70px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; } .row > div { flex: 1; min-width: 150px; }
+    .seg { display: flex; gap: 6px; } .seg label { flex: 1; border: 1.5px solid #c9d1dc; border-radius: 6px; padding: 9px 4px; text-align: center; font-size: 14px; cursor: pointer; }
+    .seg input { display: none; } .seg label.on { background: #e3ecf8; border-color: #1c4587; font-weight: bold; }
+    .chk { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; margin-top: 12px; }
+    details { margin-top: 12px; } summary { font-size: 13.5px; font-weight: bold; color: #1c4587; cursor: pointer; }
+    .drop { border: 2px dashed #9fb3cf; border-radius: 8px; padding: 14px; text-align: center; color: #555; font-size: 13.5px; }
+    .files { font-size: 13px; margin-top: 8px; } .files div { padding: 3px 0; }
+    button.go { width: 100%; margin-top: 16px; padding: 14px; font-size: 16px; font-weight: bold; border: 0; border-radius: 6px; background: #1c4587; color: #fff; cursor: pointer; }
+    button.go:disabled { opacity: .55; cursor: wait; }
+    .msg { padding: 10px 12px; border-radius: 6px; margin-top: 12px; font-size: 14px; display: none; white-space: pre-line; }
+    .msg.ok { background: #e3f1e6; color: #1b5e20; } .msg.bad { background: #fbe9e7; color: #990000; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { text-align: left; background: #f3f6fa; padding: 7px 6px; font-size: 12px; color: #444; }
+    td { padding: 7px 6px; border-top: 1px solid #eef1f5; vertical-align: top; }
+    td.n, th.n { text-align: center; }
+    .scroll { overflow-x: auto; }
+    table.counts th { font-size: 11px; padding: 6px 3px; }
+    table.counts td { padding: 7px 3px; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11.5px; background: #eee; }
+    .pill.Approved, .pill.Signed { background: #d9ead3; } .pill.Awaiting { background: #fce8b2; } .pill.Returned { background: #f4c7c3; }
+    .hide { display: none; }
+  </style>
+</head>
+<body>
+<div id="cfg" data-k="<?= key ?>" hidden></div>
+<header>
+  <h1>My POCUS Passport</h1>
+  <div class="who" id="who">Loading...</div>
+  <nav>
+    <button class="on" data-tab="log">Log a scan</button>
+    <button data-tab="assess">Assessment</button>
+    <button data-tab="me">My passport</button>
+  </nav>
+</header>
+
+<div class="wrap">
+  <!-- ============ LOG A SCAN ============ -->
+  <section id="t-log">
+    <div class="card">
+      <h2>Logbook entry</h2>
+      <div class="row">
+        <div><label class="f" for="l-date">Date</label><input type="date" id="l-date"></div>
+        <div><label class="f" for="l-type">Scan type</label><select id="l-type"></select></div>
+      </div>
+      <label class="f" for="l-other">Other scan type <span class="hint">(e.g. renal colic; optional)</span></label>
+      <input type="text" id="l-other">
+      <label class="f" for="l-context">Clinical context</label>
+      <textarea id="l-context" placeholder="e.g. 70M, known Ca lung, breathless"></textarea>
+      <div class="row">
+        <div><label class="f">Indicated?</label><div class="seg" data-name="l-ind"><label><input type="radio" name="l-ind" value="Yes">Yes</label><label><input type="radio" name="l-ind" value="No">No</label></div></div>
+        <div><label class="f">Positive scan / needle guidance successful</label><div class="seg"><label><input type="radio" name="l-pos" value="Yes">Yes</label><label><input type="radio" name="l-pos" value="No">No</label></div></div>
+      </div>
+      <label class="f" for="l-interp">My interpretation</label>
+      <textarea id="l-interp"></textarea>
+      <label class="f" for="l-gold">Result of gold standard <span class="hint">(if applicable)</span></label>
+      <input type="text" id="l-gold" placeholder="e.g. CXR / CT / formal echo">
+      <label class="f" for="l-learn">Learning points</label>
+      <textarea id="l-learn"></textarea>
+      <details><summary>Patient identifiers (optional)</summary>
+        <p class="hint">Saved only in your Google Sheet for audit. Never emailed or shown to the supervisor.</p>
+        <div class="row"><div><label class="f" for="l-mrn">MRN</label><input type="text" id="l-mrn"></div>
+        <div><label class="f" for="l-dob">DOB</label><input type="text" id="l-dob" placeholder="dd/mm/yyyy"></div></div>
+      </details>
+    </div>
+
+    <div class="card">
+      <h2>Clips and images</h2>
+      <div class="drop">Choose de-identified clips or images<br><input type="file" id="l-files" multiple accept="video/*,image/*" style="margin-top:8px"></div>
+      <div class="files" id="l-flist"></div>
+      <label class="chk"><input type="checkbox" id="l-deid"> <span>I confirm these files are de-identified (no patient name, MRN or other identifiers on the image).</span></label>
+    </div>
+
+    <div class="card">
+      <h2>Supervisor</h2>
+      <div class="row">
+        <div><label class="f" for="l-sname">Name</label><input type="text" id="l-sname"></div>
+        <div><label class="f" for="l-semail">Email</label><input type="email" id="l-semail"></div>
+      </div>
+      <label class="chk"><input type="checkbox" id="l-send" checked> <span>Send to supervisor for sign-off now</span></label>
+      <button class="go" id="l-go">Save to logbook</button>
+      <div class="msg" id="l-msg"></div>
+    </div>
+  </section>
+
+  <!-- ============ ASSESSMENT ============ -->
+  <section id="t-assess" class="hide">
+    <div class="card">
+      <h2>Request a formative or summative assessment</h2>
+      <label class="f">Form</label>
+      <div class="seg"><label class="on"><input type="radio" name="a-form" value="Module" checked>Module form</label><label><input type="radio" name="a-form" value="UCAT">UCAT (generic)</label></div>
+      <div class="row">
+        <div><label class="f" for="a-mod">Module</label><select id="a-mod"></select></div>
+        <div><label class="f">Type</label><div class="seg"><label><input type="radio" name="a-type" value="Formative">Formative</label><label><input type="radio" name="a-type" value="Summative">Summative</label></div></div>
+      </div>
+      <div class="row">
+        <div><label class="f" for="a-date">Date of assessment</label><input type="date" id="a-date"></div>
+        <div><label class="f" for="a-hosp">Hospital</label><input type="text" id="a-hosp"></div>
+      </div>
+      <div id="a-procbox" class="hide"><label class="f" for="a-proc">Procedure performed</label><input type="text" id="a-proc" placeholder="e.g. USG-guided PIVC, femoral nerve block"></div>
+      <label class="f" for="a-notes">Notes for the assessor <span class="hint">(optional: case, views obtained, anything to look at)</span></label>
+      <textarea id="a-notes"></textarea>
+    </div>
+    <div class="card">
+      <h2>Clips and images <span class="hint">(optional)</span></h2>
+      <div class="drop">Choose de-identified clips or images<br><input type="file" id="a-files" multiple accept="video/*,image/*" style="margin-top:8px"></div>
+      <div class="files" id="a-flist"></div>
+      <label class="chk"><input type="checkbox" id="a-deid"> <span>I confirm these files are de-identified.</span></label>
+    </div>
+    <div class="card">
+      <h2>Assessor</h2>
+      <div class="row">
+        <div><label class="f" for="a-sname">Name</label><input type="text" id="a-sname"></div>
+        <div><label class="f" for="a-semail">Email</label><input type="email" id="a-semail"></div>
+      </div>
+      <button class="go" id="a-go">Send assessment to assessor</button>
+      <div class="msg" id="a-msg"></div>
+    </div>
+  </section>
+
+  <!-- ============ MY PASSPORT ============ -->
+  <section id="t-me" class="hide">
+    <div class="card">
+      <h2>Progress by module</h2>
+      <div class="scroll"><table class="counts"><thead><tr><th>Module</th><th class="n">Logged</th><th class="n">Signed</th><th class="n">Adequate</th><th class="n">Formative</th><th class="n">Summ. pass</th></tr></thead><tbody id="m-counts"></tbody></table></div>
+      <p class="hint" style="margin:8px 0 0">Signed = logbook entries approved by a supervisor. Adequate = rated 3 - Adequate. Formative = formative assessments signed off. Summ. pass = summative assessments passed.</p>
+    </div>
+    <div class="card"><h2>Recent logbook entries</h2><table><thead><tr><th>Date</th><th>Scan</th><th>Status</th><th>Rating</th></tr></thead><tbody id="m-log"></tbody></table></div>
+    <div class="card"><h2>Assessments</h2><table><thead><tr><th>Date</th><th>Assessment</th><th>Status</th><th>Outcome</th></tr></thead><tbody id="m-assess"></tbody></table></div>
+  </section>
+</div>
+
+<script>
+  var KEY = document.getElementById('cfg').getAttribute('data-k');
+  var D = null;
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function today() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function picked(n) { var x = document.querySelector('input[name="' + n + '"]:checked'); return x ? x.value : ''; }
+  function msg(id, text, ok) { var m = $(id); m.textContent = text; m.className = 'msg ' + (ok ? 'ok' : 'bad'); m.style.display = 'block'; }
+  function call(fn) { var args = [].slice.call(arguments, 1); return new Promise(function (res, rej) { var r = google.script.run.withSuccessHandler(res).withFailureHandler(rej); r[fn].apply(r, args); }); }
+
+  // tabs
+  document.querySelectorAll('nav button').forEach(function (b) {
+    b.onclick = function () {
+      document.querySelectorAll('nav button').forEach(function (x) { x.classList.toggle('on', x === b); });
+      ['log', 'assess', 'me'].forEach(function (t) { $('t-' + t).classList.toggle('hide', t !== b.getAttribute('data-tab')); });
+      if (b.getAttribute('data-tab') === 'me') load();
+    };
+  });
+  // segmented radios
+  document.querySelectorAll('.seg input').forEach(function (inp) {
+    inp.addEventListener('change', function () { document.querySelectorAll('input[name="' + inp.name + '"]').forEach(function (o) { o.parentNode.classList.toggle('on', o.checked); }); onFormChange(); });
+  });
+  function onFormChange() {
+    var ucat = picked('a-form') === 'UCAT';
+    var mods = D ? D.modules.slice() : [];
+    if (ucat) mods.push('Other');
+    var cur = $('a-mod').value;
+    $('a-mod').innerHTML = mods.map(function (m) { return '<option>' + esc(m) + '</option>'; }).join('');
+    if (mods.indexOf(cur) >= 0) $('a-mod').value = cur;
+    $('a-procbox').classList.toggle('hide', $('a-mod').value !== 'Needle Guidance');
+  }
+  $('a-mod').onchange = onFormChange;
+
+  // file lists
+  function listFiles(inputId, listId) {
+    $(inputId).onchange = function () {
+      var max = (D ? D.maxMb : 20) * 1024 * 1024;
+      $(listId).innerHTML = [].map.call($(inputId).files, function (f) {
+        return '<div>' + (f.size > max ? '&#9888; ' : '&#128206; ') + esc(f.name) + ' (' + (f.size / 1048576).toFixed(1) + ' MB)' + (f.size > max ? ' too large' : '') + '</div>';
+      }).join('');
+    };
+  }
+  listFiles('l-files', 'l-flist'); listFiles('a-files', 'a-flist');
+
+  function readB64(file) {
+    return new Promise(function (res, rej) {
+      var r = new FileReader(); r.onload = function () { res(String(r.result).split(',')[1]); }; r.onerror = function () { rej(new Error('Could not read ' + file.name)); };
+      r.readAsDataURL(file);
+    });
+  }
+  function uploadAll(inputId, label, btn) {
+    var files = [].slice.call($(inputId).files), urls = [], i = 0;
+    var max = (D ? D.maxMb : 20) * 1024 * 1024;
+    function next() {
+      if (i >= files.length) return Promise.resolve(urls);
+      var f = files[i++];
+      if (f.size > max) return Promise.reject(new Error(f.name + ' is larger than ' + D.maxMb + ' MB.'));
+      btn.textContent = 'Uploading ' + i + ' of ' + files.length + '...';
+      return readB64(f).then(function (b64) { return call('uploadClip', KEY, { name: f.name, mime: f.type || 'video/mp4', data: b64, label: label }); })
+        .then(function (r) { urls.push(r.url); return next(); });
+    }
+    return next();
+  }
+
+  // ---- save logbook entry
+  $('l-go').onclick = function () {
+    var btn = this, f = {
+      date: $('l-date').value, scanType: $('l-type').value, otherType: $('l-other').value, context: $('l-context').value,
+      indicated: picked('l-ind') === 'Yes', positive: picked('l-pos'), interp: $('l-interp').value, gold: $('l-gold').value,
+      learning: $('l-learn').value, mrn: $('l-mrn').value, dob: $('l-dob').value,
+      supName: $('l-sname').value, supEmail: $('l-semail').value, send: $('l-send').checked
+    };
+    if (!f.date || !f.scanType) return msg('l-msg', 'Date and scan type are required.');
+    if (!f.interp.trim()) return msg('l-msg', 'Add your interpretation.');
+    if ($('l-files').files.length && !$('l-deid').checked) return msg('l-msg', 'Confirm the files are de-identified before uploading.');
+    btn.disabled = true; $('l-msg').style.display = 'none';
+    uploadAll('l-files', f.date + ' ' + f.scanType, btn)
+      .then(function (urls) { f.clips = urls; btn.textContent = 'Saving...'; return call('saveScan', KEY, f); })
+      .then(function (r) {
+        msg('l-msg', 'Saved to logbook row ' + r.row + '.' + (r.sent ? '\n' + (r.sent.indexOf('Not sent') === 0 ? r.sent : 'Sent for sign-off: ' + r.sent) : ''), !r.sent || r.sent.indexOf('Not sent') !== 0);
+        ['l-other', 'l-context', 'l-interp', 'l-gold', 'l-learn', 'l-mrn', 'l-dob'].forEach(function (id) { $(id).value = ''; });
+        $('l-files').value = ''; $('l-flist').innerHTML = ''; $('l-deid').checked = false;
+      })
+      .catch(function (e) { msg('l-msg', e && e.message ? e.message : String(e)); })
+      .then(function () { btn.disabled = false; btn.textContent = 'Save to logbook'; });
+  };
+
+  // ---- request assessment
+  $('a-go').onclick = function () {
+    var btn = this, f = {
+      form: picked('a-form') === 'UCAT' ? 'UCAT' : 'Module', module: $('a-mod').value, type: picked('a-type'),
+      date: $('a-date').value, hospital: $('a-hosp').value, procedure: $('a-proc').value, notes: $('a-notes').value,
+      supName: $('a-sname').value, supEmail: $('a-semail').value
+    };
+    if (!f.type) return msg('a-msg', 'Choose formative or summative.');
+    if (!f.date) return msg('a-msg', 'Add the date of the assessment.');
+    if ($('a-files').files.length && !$('a-deid').checked) return msg('a-msg', 'Confirm the files are de-identified before uploading.');
+    btn.disabled = true; $('a-msg').style.display = 'none';
+    uploadAll('a-files', f.date + ' assessment ' + f.module, btn)
+      .then(function (urls) { f.clips = urls; btn.textContent = 'Sending...'; return call('requestAssessment', KEY, f); })
+      .then(function (r) {
+        msg('a-msg', 'Assessment ' + r.id + ' sent to ' + r.to + '. You will get the signed form by email.', true);
+        $('a-notes').value = ''; $('a-proc').value = ''; $('a-files').value = ''; $('a-flist').innerHTML = ''; $('a-deid').checked = false;
+      })
+      .catch(function (e) { msg('a-msg', e && e.message ? e.message : String(e)); })
+      .then(function () { btn.disabled = false; btn.textContent = 'Send assessment to assessor'; });
+  };
+
+  // ---- load data
+  function pill(s) { var k = String(s || '').split(' ')[0]; return '<span class="pill ' + esc(k) + '">' + esc(s) + '</span>'; }
+  function load() {
+    call('portalData', KEY).then(function (d) {
+      D = d;
+      $('who').textContent = (d.candidate || 'Candidate') + (d.hospital ? ' · ' + d.hospital : '');
+      if (!$('l-type').options.length) {
+        $('l-type').innerHTML = d.scanTypes.map(function (m) { return '<option>' + esc(m) + '</option>'; }).join('');
+        $('l-date').value = today(); $('a-date').value = today(); $('a-hosp').value = d.hospital || '';
+        ['l', 'a'].forEach(function (p) { $(p + '-sname').value = d.supName || ''; $(p + '-semail').value = d.supEmail || ''; });
+        onFormChange();
+      }
+      $('m-counts').innerHTML = d.counts.map(function (c) {
+        return '<tr><td>' + esc(c.module) + '</td><td class="n">' + c.logged + '</td><td class="n">' + c.approved + '</td><td class="n">' + c.adequate + '</td><td class="n">' + c.formative + '</td><td class="n">' + c.summative + '</td></tr>';
+      }).join('');
+      $('m-log').innerHTML = d.recentLog.length ? d.recentLog.map(function (x) {
+        return '<tr><td>' + esc(x.date) + '</td><td>' + esc(x.type) + '</td><td>' + pill(x.status) + '</td><td>' + esc(x.rating) + '</td></tr>';
+      }).join('') : '<tr><td colspan="4"><i>No entries yet</i></td></tr>';
+      $('m-assess').innerHTML = d.recentAssess.length ? d.recentAssess.map(function (x) {
+        return '<tr><td>' + esc(x.date) + '</td><td>' + esc(x.module) + (x.form === 'UCAT' ? ' (UCAT)' : '') + ', ' + esc(x.type) + '</td><td>' + pill(x.status) + '</td><td>' +
+          esc(x.outcome) + (x.pdf && /^https:\/\//.test(x.pdf) ? ' <a href="' + esc(x.pdf) + '" target="_blank" rel="noopener">PDF</a>' : '') + '</td></tr>';
+      }).join('') : '<tr><td colspan="4"><i>No assessments yet</i></td></tr>';
+    }).catch(function (e) { $('who').textContent = 'Could not load: ' + (e && e.message ? e.message : e); });
+  }
+  load();
+</script>
+</body>
+</html>

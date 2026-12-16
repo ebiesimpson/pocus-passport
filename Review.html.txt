@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <style>
+    body { font-family: Arial, sans-serif; color: #222; background: #f4f6f9; margin: 0; }
+    .wrap { max-width: 680px; margin: 0 auto; padding: 16px; }
+    .card { background: #fff; border-radius: 8px; padding: 18px 20px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    h1 { color: #073763; font-size: 20px; margin: 4px 0 2px; }
+    .sub { color: #666; font-size: 13px; margin-bottom: 4px; }
+    h2 { color: #1c4587; font-size: 15px; margin: 0 0 10px; }
+    table { border-collapse: collapse; width: 100%; font-size: 14px; }
+    td { padding: 7px 8px; border-bottom: 1px solid #eee; vertical-align: top; }
+    td.k { width: 36%; color: #555; font-weight: bold; }
+    td.v { white-space: pre-wrap; }
+    label { display: block; font-weight: bold; font-size: 14px; margin: 14px 0 6px; }
+    input[type=text], input[type=email], textarea, select { width: 100%; box-sizing: border-box; padding: 10px; font-size: 15px; border: 1px solid #c9d1dc; border-radius: 6px; font-family: inherit; }
+    textarea { min-height: 90px; }
+    .opts label { font-weight: normal; display: flex; gap: 10px; align-items: flex-start; border: 1px solid #dfe5ee; border-radius: 6px; padding: 10px; margin: 6px 0; cursor: pointer; }
+    .opts small { color: #666; display: block; }
+    .row { display: flex; gap: 12px; } .row > div { flex: 1; }
+    .btns { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+    button { flex: 1; min-width: 180px; padding: 13px; font-size: 15px; font-weight: bold; border: 0; border-radius: 6px; cursor: pointer; }
+    .approve { background: #1c4587; color: #fff; } .ret { background: #fff; color: #990000; border: 2px solid #990000; }
+    button:disabled { opacity: .5; cursor: wait; }
+    .err { color: #990000; background: #fbe9e7; padding: 10px; border-radius: 6px; display: none; margin-top: 12px; }
+    .done { text-align: center; padding: 30px 10px; }
+    .hint { color: #666; font-size: 12px; font-weight: normal; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div id="tok" data-t="<?= token ?>" hidden></div>
+  <div class="card">
+    <h1>POCUS Passport sign-off</h1>
+    <div class="sub"><?= entry.candidate ?><? if (entry.hospital) { ?> · <?= entry.hospital ?><? } ?></div>
+  </div>
+
+  <div class="card">
+    <h2>Logbook entry</h2>
+    <table>
+      <tr><td class="k">Date of scan</td><td class="v"><?= entry.date ?></td></tr>
+      <tr><td class="k">Scan type</td><td class="v"><?= entry.scanType ?></td></tr>
+      <? if (entry.context) { ?><tr><td class="k">Clinical context</td><td class="v"><?= entry.context ?></td></tr><? } ?>
+      <? if (entry.indicated) { ?><tr><td class="k">Indicated?</td><td class="v"><?= entry.indicated ?></td></tr><? } ?>
+      <? if (entry.positive) { ?><tr><td class="k">Positive scan / needle guidance successful</td><td class="v"><?= entry.positive ?></td></tr><? } ?>
+      <tr><td class="k">Candidate's interpretation</td><td class="v"><?= entry.interp ?></td></tr>
+      <? if (entry.gold) { ?><tr><td class="k">Gold standard result</td><td class="v"><?= entry.gold ?></td></tr><? } ?>
+      <? if (entry.learning) { ?><tr><td class="k">Learning points</td><td class="v"><?= entry.learning ?></td></tr><? } ?>
+      <tr><td class="k">Images / clips</td><td class="v"><?
+        if (entry.clips.length) { for (var i = 0; i < entry.clips.length; i++) { ?><a href="<?= entry.clips[i].url ?>" target="_blank" rel="noopener"><?= entry.clips[i].label ?></a><br><? } }
+        else { ?><i>No clip link added</i><? } ?></td></tr>
+    </table>
+  </div>
+
+  <div class="card" id="formCard">
+    <h2>Your review</h2>
+    <label>Qualitative assessment <span class="hint">(required to approve)</span></label>
+    <div class="opts">
+      <label><input type="radio" name="assessment" value="<?= assessments[0] ?>"> <span><b>3 - Adequate</b><small>Correct planes, adequate anatomy, correct interpretation (green)</small></span></label>
+      <label><input type="radio" name="assessment" value="<?= assessments[1] ?>"> <span><b>2 - Technical issues</b><small>Suboptimal planes, anatomy or settings, but no misdiagnosis (orange/yellow)</small></span></label>
+      <label><input type="radio" name="assessment" value="<?= assessments[2] ?>"> <span><b>1 - False negative</b><small>Missed finding, verified by correlative imaging or other findings (red)</small></span></label>
+      <label><input type="radio" name="assessment" value="<?= assessments[3] ?>"> <span><b>0 - False positive</b><small>Finding called that was not present (red)</small></span></label>
+    </div>
+
+    <label for="comments">Comments <span class="hint">(required if returning)</span></label>
+    <textarea id="comments" maxlength="2000" placeholder="What was done well, what to improve"></textarea>
+
+    <div class="row">
+      <div><label for="name">Your name</label><input type="text" id="name" autocomplete="name"></div>
+      <div style="max-width:120px"><label for="initials">Initials</label><input type="text" id="initials" maxlength="6"></div>
+    </div>
+    <label for="email">Your email <span class="hint">(the address this request was sent to)</span></label>
+    <input type="email" id="email" autocomplete="email">
+
+    <div class="btns">
+      <button class="approve" id="bApprove" onclick="go('approve')">Approve &amp; sign off</button>
+      <button class="ret" id="bReturn" onclick="go('return')">Return for revision</button>
+    </div>
+    <div class="err" id="err"></div>
+  </div>
+
+  <div class="card done" id="doneCard" style="display:none">
+    <h2 id="doneTitle"></h2>
+    <p>The logbook has been updated and the candidate has been notified. You can close this page.</p>
+  </div>
+</div>
+
+<script>
+  var TOKEN = document.getElementById('tok').getAttribute('data-t');
+  function val(id) { return document.getElementById(id).value; }
+  function go(decision) {
+    var picked = document.querySelector('input[name=assessment]:checked');
+    var f = { decision: decision, assessment: picked ? picked.value : '', comments: val('comments'),
+              name: val('name'), initials: val('initials'), email: val('email') };
+    var err = document.getElementById('err'); err.style.display = 'none';
+    if (decision === 'approve' && !f.assessment) return show('Choose a qualitative assessment.');
+    if (decision === 'return' && !f.comments.trim()) return show('Add a comment so the candidate knows what to fix.');
+    if (!f.name.trim() || !f.initials.trim() || !f.email.trim()) return show('Enter your name, initials and email.');
+    busy(true);
+    google.script.run
+      .withSuccessHandler(function (r) {
+        document.getElementById('formCard').style.display = 'none';
+        document.getElementById('doneCard').style.display = 'block';
+        document.getElementById('doneTitle').textContent = r.decision === 'Approved' ? 'Signed off. Thank you.' : 'Returned to the candidate. Thank you.';
+      })
+      .withFailureHandler(function (e) { busy(false); show(e && e.message ? e.message : String(e)); })
+      .submitReview(TOKEN, f);
+  }
+  function show(m) { var err = document.getElementById('err'); err.textContent = m; err.style.display = 'block'; }
+  function busy(b) { document.getElementById('bApprove').disabled = b; document.getElementById('bReturn').disabled = b; }
+</script>
+</body>
+</html>

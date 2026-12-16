@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#073763">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="POCUS Passport">
+  <meta name="referrer" content="no-referrer">
+  <title>POCUS Passport</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="favicon.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <style>
+    :root { --navy: #073763; --blue: #1c4587; --bg: #f4f6f9; --line: #c9d1dc; --ok: #2e7d32; --bad: #990000; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { margin: 0; height: 100%; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; color: #222; background: var(--bg); }
+    header { position: sticky; top: 0; z-index: 5; background: var(--navy); color: #fff; padding: calc(10px + env(safe-area-inset-top)) 16px 10px; display: flex; align-items: center; gap: 10px; }
+    header img { width: 30px; height: 30px; border-radius: 7px; }
+    header .t { flex: 1; min-width: 0; } header h1 { font-size: 17px; margin: 0; } header .who { font-size: 12px; opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .badge { background: #f9a825; color: #222; font-size: 12px; font-weight: bold; border-radius: 12px; padding: 3px 9px; display: none; cursor: pointer; }
+    .net { width: 9px; height: 9px; border-radius: 50%; background: #66bb6a; } .net.off { background: #ef5350; }
+    main { max-width: 720px; margin: 0 auto; padding: 12px 12px calc(84px + env(safe-area-inset-bottom)); }
+    nav.tabs { position: fixed; bottom: 0; left: 0; right: 0; z-index: 5; background: #fff; border-top: 1px solid #dde3ea; display: flex; padding-bottom: env(safe-area-inset-bottom); }
+    nav.tabs button { flex: 1; border: 0; background: none; padding: 9px 2px 8px; font-size: 11px; color: #667; display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: pointer; }
+    nav.tabs button svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    nav.tabs button.on { color: var(--blue); font-weight: bold; }
+    .card { background: #fff; border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.07); }
+    h2 { color: var(--blue); font-size: 15px; margin: 0 0 6px; }
+    label.f { display: block; font-weight: 600; font-size: 13.5px; margin: 12px 0 5px; }
+    .hint { color: #666; font-size: 12px; font-weight: normal; }
+    input[type=text], input[type=email], input[type=date], input[type=url], select, textarea { width: 100%; padding: 11px; font-size: 16px; border: 1px solid var(--line); border-radius: 8px; font-family: inherit; background: #fff; color: #222; }
+    textarea { min-height: 72px; resize: vertical; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; } .row > div { flex: 1; min-width: 140px; }
+    .seg { display: flex; gap: 6px; } .seg label { flex: 1; border: 1.5px solid var(--line); border-radius: 8px; padding: 10px 4px; text-align: center; font-size: 14.5px; cursor: pointer; }
+    .seg input { display: none; } .seg label.on { background: #e3ecf8; border-color: var(--blue); font-weight: 600; }
+    .chk { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; margin-top: 12px; } .chk input { width: 20px; height: 20px; margin: 0; flex: none; }
+    details { margin-top: 12px; } summary { font-size: 13.5px; font-weight: 600; color: var(--blue); cursor: pointer; }
+    .pick { display: flex; gap: 8px; flex-wrap: wrap; }
+    .pick label { flex: 1; min-width: 96px; border: 1.5px dashed #9fb3cf; border-radius: 8px; padding: 12px 6px; text-align: center; font-size: 13.5px; color: var(--blue); font-weight: 600; cursor: pointer; }
+    .pick input { display: none; }
+    .flist { margin-top: 8px; } .flist div { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid #eef1f5; font-size: 13.5px; }
+    .flist span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .flist button { border: 0; background: #f3f3f3; border-radius: 6px; padding: 4px 9px; cursor: pointer; }
+    .warn { background: #fff8e1; border-left: 3px solid #f9a825; padding: 8px 10px; font-size: 12.5px; color: #5d4500; margin-top: 10px; border-radius: 4px; }
+    button.go { width: 100%; margin-top: 16px; padding: 15px; font-size: 16px; font-weight: bold; border: 0; border-radius: 10px; background: var(--blue); color: #fff; cursor: pointer; }
+    button.go:disabled { opacity: .55; } button.sec { background: #fff; color: var(--blue); border: 1.5px solid var(--blue); }
+    .msg { padding: 10px 12px; border-radius: 8px; margin-top: 12px; font-size: 14px; display: none; white-space: pre-line; }
+    .msg.ok { background: #e3f1e6; color: #1b5e20; } .msg.bad { background: #fbe9e7; color: var(--bad); } .msg.info { background: #e3ecf8; color: var(--navy); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { text-align: left; background: #f3f6fa; padding: 7px 4px; font-size: 11px; color: #444; } td { padding: 8px 4px; border-top: 1px solid #eef1f5; vertical-align: top; }
+    .n { text-align: center; } .scroll { overflow-x: auto; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11.5px; background: #eee; white-space: nowrap; }
+    .pill.Approved, .pill.Signed { background: #d9ead3; } .pill.Awaiting { background: #fce8b2; } .pill.Returned { background: #f4c7c3; }
+    .q { border: 1px solid #eef1f5; border-radius: 8px; padding: 10px; margin-top: 8px; font-size: 13.5px; } .q .e { color: var(--bad); font-size: 12.5px; margin-top: 4px; }
+    .q .a { display: flex; gap: 8px; margin-top: 8px; } .q .a button { flex: 1; padding: 8px; border-radius: 6px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+    .hide { display: none !important; }
+    #connect { max-width: 520px; margin: 40px auto; padding: 0 14px; }
+    #connect .logo { text-align: center; } #connect .logo img { width: 84px; height: 84px; border-radius: 18px; }
+    ol { padding-left: 18px; font-size: 13.5px; line-height: 1.55; } .kv { font-size: 13px; color: #444; line-height: 1.7; word-break: break-all; }
+  </style>
+</head>
+<body>
+
+<!-- ================= first run: connect ================= -->
+<section id="connect" class="hide">
+  <div class="logo"><img src="icon-192.png" alt=""></div>
+  <div class="card" style="margin-top:14px">
+    <h2>Connect to your passport</h2>
+    <ol>
+      <li>Open your POCUS Passport Google Sheet.</li>
+      <li>Menu <b>POCUS Passport &gt; Check setup / show my portal link</b>.</li>
+      <li>Copy the portal link (ends in <code>?k=...</code>) and paste it here.</li>
+    </ol>
+    <label class="f" for="c-link">Portal link</label>
+    <input type="url" id="c-link" placeholder="https://script.google.com/macros/s/.../exec?k=..." autocomplete="off">
+    <button class="go" id="c-go">Connect</button>
+    <div class="msg" id="c-msg"></div>
+  </div>
+  <p class="hint" style="text-align:center">The link is stored only on this device.</p>
+</section>
+
+<!-- ================= main app ================= -->
+<div id="appRoot" class="hide">
+  <header>
+    <img src="icon-192.png" alt="">
+    <div class="t"><h1>POCUS Passport</h1><div class="who" id="who"></div></div>
+    <span class="badge" id="badge" title="Waiting to send"></span>
+    <span class="net" id="net" title="Connection"></span>
+  </header>
+
+  <main>
+    <!-- LOG -->
+    <section id="t-log">
+      <div class="card">
+        <h2>Log a scan</h2>
+        <div class="row">
+          <div><label class="f" for="l-date">Date</label><input type="date" id="l-date"></div>
+          <div><label class="f" for="l-type">Scan type</label><select id="l-type"></select></div>
+        </div>
+        <label class="f" for="l-other">Other scan type <span class="hint">(e.g. renal colic; optional)</span></label>
+        <input type="text" id="l-other">
+        <label class="f" for="l-context">Clinical context</label>
+        <textarea id="l-context" placeholder="e.g. 70M, known Ca lung, breathless"></textarea>
+        <div class="row">
+          <div><label class="f">Indicated?</label><div class="seg"><label><input type="radio" name="l-ind" value="Yes">Yes</label><label><input type="radio" name="l-ind" value="No">No</label></div></div>
+          <div><label class="f">Positive / successful?</label><div class="seg"><label><input type="radio" name="l-pos" value="Yes">Yes</label><label><input type="radio" name="l-pos" value="No">No</label></div></div>
+        </div>
+        <label class="f" for="l-interp">My interpretation</label>
+        <textarea id="l-interp"></textarea>
+        <label class="f" for="l-gold">Result of gold standard <span class="hint">(if applicable)</span></label>
+        <input type="text" id="l-gold" placeholder="e.g. CXR / CT / formal echo">
+        <label class="f" for="l-learn">Learning points</label>
+        <textarea id="l-learn"></textarea>
+        <details><summary>Patient identifiers (optional)</summary>
+          <p class="hint">Saved only in your Google Sheet for audit. Never emailed or shown to the supervisor.</p>
+          <div class="row"><div><label class="f" for="l-mrn">MRN</label><input type="text" id="l-mrn"></div>
+          <div><label class="f" for="l-dob">DOB</label><input type="text" id="l-dob" placeholder="dd/mm/yyyy"></div></div>
+        </details>
+      </div>
+      <div class="card">
+        <h2>Clips and images</h2>
+        <div class="pick" data-for="l">
+          <label><input type="file" accept="video/*" capture="environment" data-add="l">&#127909; Record</label>
+          <label><input type="file" accept="image/*" capture="environment" data-add="l">&#128247; Photo</label>
+          <label><input type="file" accept="video/*,image/*" multiple data-add="l">&#128193; Choose</label>
+        </div>
+        <div class="flist" id="l-flist"></div>
+        <div class="warn">Filming the scanner screen also films the patient name and MRN in its header. Frame below the header bar, or export de-identified clips from the machine.</div>
+        <label class="chk"><input type="checkbox" id="l-deid"> <span>I confirm these files are de-identified.</span></label>
+      </div>
+      <div class="card">
+        <h2>Supervisor</h2>
+        <div class="row">
+          <div><label class="f" for="l-sname">Name</label><input type="text" id="l-sname"></div>
+          <div><label class="f" for="l-semail">Email</label><input type="email" id="l-semail"></div>
+        </div>
+        <label class="chk"><input type="checkbox" id="l-send" checked> <span>Send to supervisor for sign-off now</span></label>
+        <button class="go" id="l-go">Save to logbook</button>
+        <div class="msg" id="l-msg"></div>
+      </div>
+    </section>
+
+    <!-- ASSESS -->
+    <section id="t-assess" class="hide">
+      <div class="card">
+        <h2>Request an assessment</h2>
+        <label class="f">Form</label>
+        <div class="seg"><label class="on"><input type="radio" name="a-form" value="Module" checked>Module form</label><label><input type="radio" name="a-form" value="UCAT">UCAT (generic)</label></div>
+        <div class="row">
+          <div><label class="f" for="a-mod">Module</label><select id="a-mod"></select></div>
+          <div><label class="f">Type</label><div class="seg"><label><input type="radio" name="a-type" value="Formative">Formative</label><label><input type="radio" name="a-type" value="Summative">Summative</label></div></div>
+        </div>
+        <div class="row">
+          <div><label class="f" for="a-date">Date of assessment</label><input type="date" id="a-date"></div>
+          <div><label class="f" for="a-hosp">Hospital</label><input type="text" id="a-hosp"></div>
+        </div>
+        <div id="a-procbox" class="hide"><label class="f" for="a-proc">Procedure performed</label><input type="text" id="a-proc" placeholder="e.g. USG-guided PIVC"></div>
+        <label class="f" for="a-notes">Notes for the assessor <span class="hint">(optional)</span></label>
+        <textarea id="a-notes"></textarea>
+      </div>
+      <div class="card">
+        <h2>Clips and images <span class="hint">(optional)</span></h2>
+        <div class="pick" data-for="a">
+          <label><input type="file" accept="video/*" capture="environment" data-add="a">&#127909; Record</label>
+          <label><input type="file" accept="image/*" capture="environment" data-add="a">&#128247; Photo</label>
+          <label><input type="file" accept="video/*,image/*" multiple data-add="a">&#128193; Choose</label>
+        </div>
+        <div class="flist" id="a-flist"></div>
+        <label class="chk"><input type="checkbox" id="a-deid"> <span>I confirm these files are de-identified.</span></label>
+      </div>
+      <div class="card">
+        <h2>Assessor</h2>
+        <div class="row">
+          <div><label class="f" for="a-sname">Name</label><input type="text" id="a-sname"></div>
+          <div><label class="f" for="a-semail">Email</label><input type="email" id="a-semail"></div>
+        </div>
+        <button class="go" id="a-go">Send to assessor</button>
+        <div class="msg" id="a-msg"></div>
+      </div>
+    </section>
+
+    <!-- PASSPORT -->
+    <section id="t-me" class="hide">
+      <div class="card">
+        <h2>Progress by module</h2>
+        <div class="scroll"><table><thead><tr><th>Module</th><th class="n">Logged</th><th class="n">Signed</th><th class="n">Adequate</th><th class="n">Formative</th><th class="n">Summ. pass</th></tr></thead><tbody id="m-counts"></tbody></table></div>
+        <p class="hint" style="margin:8px 0 0" id="m-asof"></p>
+      </div>
+      <div class="card"><h2>Recent logbook entries</h2><table><thead><tr><th>Date</th><th>Scan</th><th>Status</th><th>Rating</th></tr></thead><tbody id="m-log"></tbody></table></div>
+      <div class="card"><h2>Assessments</h2><table><thead><tr><th>Date</th><th>Assessment</th><th>Status</th><th>Outcome</th></tr></thead><tbody id="m-assess"></tbody></table></div>
+    </section>
+
+    <!-- MORE -->
+    <section id="t-more" class="hide">
+      <div class="card">
+        <h2>Waiting to send</h2>
+        <p class="hint" id="q-empty">Nothing waiting. Entries saved while offline appear here and send automatically when you're back online.</p>
+        <div id="q-list"></div>
+        <button class="go sec" id="q-sync">Send now</button>
+      </div>
+      <div class="card" id="installCard">
+        <h2>Install the app</h2>
+        <p class="hint" id="installHint">Android (Chrome): menu &#8942; &gt; Install app. iPhone (Safari): Share &gt; Add to Home Screen.</p>
+        <button class="go hide" id="installBtn">Install POCUS Passport</button>
+      </div>
+      <div class="card">
+        <h2>Connection</h2>
+        <div class="kv" id="connInfo"></div>
+        <button class="go sec" id="disconnect">Disconnect this device</button>
+      </div>
+      <p class="hint" style="text-align:center">POCUS Passport app v<span id="ver"></span></p>
+    </section>
+  </main>
+
+  <nav class="tabs">
+    <button class="on" data-tab="log"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Log</button>
+    <button data-tab="assess"><svg viewBox="0 0 24 24"><path d="M9 4h6v3H9zM7 5H5v15h14V5h-2M8 12l3 3 5-6"/></svg>Assess</button>
+    <button data-tab="me"><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Passport</button>
+    <button data-tab="more"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>More</button>
+  </nav>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

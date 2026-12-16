@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <style>
+    body { font-family: Arial, sans-serif; color: #222; background: #f4f6f9; margin: 0; }
+    .wrap { max-width: 760px; margin: 0 auto; padding: 14px; }
+    .card { background: #fff; border-radius: 8px; padding: 16px 18px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    h1 { color: #073763; font-size: 19px; margin: 2px 0 6px; }
+    h2 { color: #1c4587; font-size: 15px; margin: 0 0 10px; }
+    .meta { font-size: 13px; color: #444; line-height: 1.6; }
+    .meta b { color: #222; }
+    .instr { font-size: 12.5px; color: #555; background: #f3f6fa; border-left: 3px solid #1c4587; padding: 8px 10px; margin-top: 10px; }
+    .dom { border-top: 1px solid #eef1f5; padding: 12px 0; }
+    .dom:first-of-type { border-top: 0; }
+    .dt { font-weight: bold; font-size: 14px; }
+    .dt .n { color: #1c4587; margin-right: 4px; }
+    ul.crit { margin: 6px 0 8px 18px; padding: 0; font-size: 12.5px; color: #555; }
+    .seg { display: flex; gap: 6px; flex-wrap: wrap; }
+    .seg label { flex: 1; min-width: 120px; border: 1.5px solid #c9d1dc; border-radius: 6px; padding: 8px 6px; text-align: center; font-size: 13px; cursor: pointer; user-select: none; }
+    .seg input { display: none; }
+    .seg input:checked + span { font-weight: bold; }
+    .seg label.on.s0 { background: #fbe9e7; border-color: #c62828; }
+    .seg label.on.s1 { background: #fff4d6; border-color: #e0a800; }
+    .seg label.on.s2 { background: #e3f1e6; border-color: #2e7d32; }
+    .seg label.on.e { background: #e3ecf8; border-color: #1c4587; }
+    .missing { outline: 2px solid #c62828; outline-offset: 4px; border-radius: 6px; }
+    label.f { display: block; font-weight: bold; font-size: 14px; margin: 12px 0 6px; }
+    input[type=text], input[type=email], textarea { width: 100%; box-sizing: border-box; padding: 10px; font-size: 15px; border: 1px solid #c9d1dc; border-radius: 6px; font-family: inherit; }
+    textarea { min-height: 100px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; } .row > div { flex: 1; min-width: 200px; }
+    .decl { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; margin-top: 14px; }
+    button { width: 100%; margin-top: 16px; padding: 14px; font-size: 16px; font-weight: bold; border: 0; border-radius: 6px; background: #1c4587; color: #fff; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: wait; }
+    .err { color: #990000; background: #fbe9e7; padding: 10px; border-radius: 6px; display: none; margin-top: 12px; }
+    .progress { font-size: 12px; color: #666; text-align: right; }
+    .hint { color: #666; font-size: 12px; font-weight: normal; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div id="tok" data-t="<?= token ?>" data-n="<?= def.domains.length ?>" data-overall="<?= def.overall ? 1 : 0 ?>" data-entrust="<?= def.entrustment ? 1 : 0 ?>" hidden></div>
+
+  <div class="card">
+    <h1><?= def.title ?></h1>
+    <div class="meta">
+      <b>Candidate:</b> <?= a.candidate ?><br>
+      <b>Module:</b> <?= a.module ?><? if (a.form === 'UCAT') { ?> (UCAT)<? } ?> &nbsp; <b><?= a.type ?></b><br>
+      <b>Date:</b> <?= a.date ?><? if (a.hospital) { ?> &nbsp; <b>Hospital:</b> <?= a.hospital ?><? } ?><br>
+      <? if (a.procedure) { ?><b>Procedure performed:</b> <?= a.procedure ?><br><? } ?>
+      <? if (a.notes) { ?><b>Candidate's notes:</b> <?= a.notes ?><br><? } ?>
+      <b>Images / clips:</b>
+      <? if (a.clips.length) { for (var c = 0; c < a.clips.length; c++) { ?> <a href="<?= a.clips[c].url ?>" target="_blank" rel="noopener"><?= a.clips[c].label ?></a><? } } else { ?> <i>none attached</i><? } ?>
+    </div>
+    <div class="instr"><?= def.instructions ?></div>
+  </div>
+
+  <div class="card">
+    <h2>Domains <span class="hint">(rate every domain)</span></h2>
+    <div class="progress" id="prog"></div>
+    <? for (var i = 0; i < def.domains.length; i++) { var d = def.domains[i]; ?>
+      <div class="dom" id="dom<?= i ?>">
+        <div class="dt"><span class="n"><?= i + 1 ?>.</span><?= d.domain ?></div>
+        <? if (d.criteria.length) { ?><ul class="crit"><? for (var k = 0; k < d.criteria.length; k++) { ?><li><?= d.criteria[k] ?></li><? } ?></ul><? } ?>
+        <div class="seg">
+          <? for (var j = 0; j < def.scale.length; j++) { ?>
+            <label class="s<?= j ?>"><input type="radio" name="r<?= i ?>" value="<?= def.scale[j] ?>"><span><?= def.scale[j] ?></span></label>
+          <? } ?>
+        </div>
+      </div>
+    <? } ?>
+    <? if (def.overall) { ?>
+      <div class="dom" id="domOverall">
+        <div class="dt">Overall Assessment</div>
+        <div class="seg" style="margin-top:8px">
+          <? for (var j = 0; j < def.scale.length; j++) { ?>
+            <label class="s<?= j ?>"><input type="radio" name="overall" value="<?= def.scale[j] ?>"><span><?= def.scale[j] ?></span></label>
+          <? } ?>
+        </div>
+      </div>
+    <? } ?>
+  </div>
+
+  <? if (def.entrustment) { ?>
+  <div class="card" id="domEntrust">
+    <h2>Entrustment score <span class="hint">(level of supervisor involvement)</span></h2>
+    <div class="seg">
+      <? for (var j = 0; j < def.entrustment.length; j++) { ?>
+        <label class="e"><input type="radio" name="entrustment" value="<?= def.entrustment[j] ?>"><span><?= def.entrustment[j] ?></span></label>
+      <? } ?>
+    </div>
+  </div>
+  <? } ?>
+
+  <div class="card">
+    <h2>Comments and outcome</h2>
+    <label class="f" for="comments">Comments <span class="hint">What did they do well? Areas for improvement? Future learning goals. (Required if not yet satisfactory.)</span></label>
+    <textarea id="comments" maxlength="4000"></textarea>
+
+    <label class="f">Outcome of this <?= a.type.toLowerCase() ?> assessment</label>
+    <div class="seg" id="domOutcome">
+      <label class="s2"><input type="radio" name="outcome" value="<?= outcomes[0] ?>"><span><?= outcomes[0] ?></span></label>
+      <label class="s0"><input type="radio" name="outcome" value="<?= outcomes[1] ?>"><span><?= outcomes[1] ?></span></label>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Assessor sign-off</h2>
+    <div class="row">
+      <div><label class="f" for="name">Assessor name</label><input type="text" id="name" autocomplete="name"></div>
+      <div><label class="f" for="qual">Qualifications</label><input type="text" id="qual" placeholder="e.g. MD EM, CCPU"></div>
+    </div>
+    <label class="f" for="email">Your email <span class="hint">(the address this request was sent to)</span></label>
+    <input type="email" id="email" autocomplete="email">
+    <label class="decl"><input type="checkbox" id="confirm"> <span>I directly observed or reviewed this candidate's performance and confirm the ratings above. Typing my name and submitting is my electronic signature.</span></label>
+    <button id="go" onclick="submitIt()">Sign assessment</button>
+    <div class="err" id="err"></div>
+  </div>
+
+  <div class="card" id="done" style="display:none;text-align:center;padding:30px 12px">
+    <h2 id="doneTitle">Signed. Thank you.</h2>
+    <p>A PDF of the completed assessment page has been emailed to you and the candidate. You can close this page.</p>
+  </div>
+</div>
+
+<script>
+  var T = document.getElementById('tok');
+  var N = parseInt(T.getAttribute('data-n'), 10);
+  var HAS_OVERALL = T.getAttribute('data-overall') === '1';
+  var HAS_ENTRUST = T.getAttribute('data-entrust') === '1';
+  var TOKEN = T.getAttribute('data-t');
+  var PASS = document.querySelector('input[name=outcome]').value;
+
+  document.querySelectorAll('.seg input').forEach(function (inp) {
+    inp.addEventListener('change', function () {
+      document.querySelectorAll('input[name="' + inp.name + '"]').forEach(function (o) { o.parentNode.classList.toggle('on', o.checked); });
+      var box = inp.closest('.dom') || inp.closest('.card') || inp.closest('.seg'); if (box) box.classList.remove('missing');
+      prog();
+    });
+  });
+  function picked(name) { var x = document.querySelector('input[name="' + name + '"]:checked'); return x ? x.value : ''; }
+  function prog() { var n = 0; for (var i = 0; i < N; i++) if (picked('r' + i)) n++; document.getElementById('prog').textContent = n + ' of ' + N + ' domains rated'; }
+  prog();
+
+  function submitIt() {
+    var err = document.getElementById('err'); err.style.display = 'none';
+    document.querySelectorAll('.missing').forEach(function (m) { m.classList.remove('missing'); });
+    var ratings = [], first = null;
+    for (var i = 0; i < N; i++) { var r = picked('r' + i); ratings.push(r); if (!r) { var el = document.getElementById('dom' + i); el.classList.add('missing'); first = first || el; } }
+    var f = { ratings: ratings, overall: picked('overall'), entrustment: picked('entrustment'), outcome: picked('outcome'),
+              comments: document.getElementById('comments').value, name: document.getElementById('name').value,
+              qual: document.getElementById('qual').value, email: document.getElementById('email').value,
+              confirm: document.getElementById('confirm').checked };
+    if (HAS_OVERALL && !f.overall) { var o = document.getElementById('domOverall'); o.classList.add('missing'); first = first || o; }
+    if (HAS_ENTRUST && !f.entrustment) { var e = document.getElementById('domEntrust'); e.classList.add('missing'); first = first || e; }
+    if (first) { first.scrollIntoView({ behavior: 'smooth', block: 'center' }); return show('Please rate the highlighted items.'); }
+    if (!f.outcome) { document.getElementById('domOutcome').classList.add('missing'); return show('Choose the outcome.'); }
+    if (f.outcome !== PASS && !f.comments.trim()) return show('Add comments so the candidate knows what to work on.');
+    if (!f.name.trim() || !f.qual.trim() || !f.email.trim()) return show('Enter your name, qualifications and email.');
+    if (!f.confirm) return show('Tick the declaration to sign.');
+    var b = document.getElementById('go'); b.disabled = true; b.textContent = 'Signing and creating PDF...';
+    google.script.run
+      .withSuccessHandler(function () {
+        document.querySelectorAll('.card').forEach(function (c) { if (c.id !== 'done') c.style.display = 'none'; });
+        document.getElementById('done').style.display = 'block'; window.scrollTo(0, 0);
+      })
+      .withFailureHandler(function (e) { b.disabled = false; b.textContent = 'Sign assessment'; show(e && e.message ? e.message : String(e)); })
+      .submitAssessment(TOKEN, f);
+  }
+  function show(m) { var err = document.getElementById('err'); err.textContent = m; err.style.display = 'block'; }
+</script>
+</body>
+</html>

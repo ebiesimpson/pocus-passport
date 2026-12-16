@@ -1,0 +1,583 @@
+/** Assessment form definitions, generated from the EMUGS POCUS Passport workbook. Wording unchanged. */
+const MODULE_FORMS = {
+ "eFAST": {
+  "form": "eFAST",
+  "title": "POCUS PASSPORT EFAST FORMATIVE AND SUMMATIVE ASSESSMENTS",
+  "instructions": "For the satisfactory completion of the summative assessment the candidate should perform at a satisfactory level with minimal prompting in the majority of all the domains. Duplicate or print this form as per your requirements",
+  "domains": [
+   {
+    "domain": "Able to explain indication(s) and clinical questions(s)",
+    "criteria": [
+     "Unstable trauma patient\n (Is there free fluid in pleural/ pericardial/ peritoneal space? Is there a pneumothorax?)",
+     "Unstable patient and suspected ectopic pregnancy - peritoneal component only (Is there free fluid in peritoneal space?)"
+    ]
+   },
+   {
+    "domain": "Patient",
+    "criteria": [
+     "Informed (focused scan only)",
+     "Suitable position"
+    ]
+   },
+   {
+    "domain": "Environment",
+    "criteria": [
+     "Lights dimmed if possible",
+     "Adequate privacy"
+    ]
+   },
+   {
+    "domain": "Uses the machine controls appropriately",
+    "criteria": [
+     "Patient demographics (MRN, name, surname, DOB?)",
+     "Probe: curved ideal (NB could also use sector/phased array if curved unavailable, but not ideal)",
+     "Preset: EFAST or abdomen",
+     "Depth, gain/TGC, frequency, focus (if available)",
+     "Image labelling/annotation (R/L)"
+    ]
+   },
+   {
+    "domain": "Captures adequate minimum image set and able to identify relevant stuctures. Can demonstrate where pathology would be identified if negative scan. Ensure labeled appropriately",
+    "criteria": [
+     "Right thorax for PTX: highest point including two rib/costal cartilages (+/- M mode)",
+     "Left thorax for PTX: highest point including two rib/costal cartilages (+/- M mode)",
+     "RUQ including Morison’s, paracolic gutter, liver tip, under diaphragm, base of hemithorax (lung curtain)",
+     "LUQ incl lienorenal interface, paracolic gutter, under diaphragm, base of hemithorax (lung curtain)",
+     "Pericardial space (any window)",
+     "Suprapubic - transverse, from pubic symphysis to past the dome of the bladder",
+     "Suprapubic - sagittal, from iliac vessels on one side to the other"
+    ]
+   },
+   {
+    "domain": "Able to recognise the following:",
+    "criteria": [
+     "Adequate positive images",
+     "Adequate negative images",
+     "Inadequate images"
+    ]
+   },
+   {
+    "domain": "Able to recognise common artifacts",
+    "criteria": [
+     "Mirror image",
+     "Edge artefact",
+     "Scatter (from air)",
+     "Acoustic shadowing (e.g. from ribs)",
+     "Acoustic enhancement (from fluid)"
+    ]
+   },
+   {
+    "domain": "Able to explain limitations and pitfalls",
+    "criteria": [
+     "Unable to rule out injury to bowel or solid organs, or retroperitoneal haemorrhage."
+    ]
+   },
+   {
+    "domain": "Able to explain how positive/ negative/ inadequate scan will affect management",
+    "criteria": []
+   },
+   {
+    "domain": "Completes minimum documentation in clinical record (using institution’s template if available)",
+    "criteria": [
+     "Operator",
+     "Operator accredited in this module Y/N",
+     "Indication",
+     "Focused scan only",
+     "Findings",
+     "Clinical recommendation"
+    ]
+   },
+   {
+    "domain": "Machine care",
+    "criteria": [
+     "Ends the case on the machine",
+     "Wipes off excess gel and cleans probe and machine appropriately",
+     "Returns machine to storage area and places on charge"
+    ]
+   }
+  ],
+  "scale": [
+   "Unsatisfactory",
+   "Needs prompting",
+   "Satisfactory"
+  ],
+  "overall": true
+ },
+ "AAA": {
+  "form": "AAA",
+  "title": "POCUS PASSPORT AAA FORMATIVE AND SUMMATIVE ASSESSMENTS",
+  "instructions": "For the satisfactory completion of the summative assessment the candidate should perform at a satisfactory level with minimal prompting in the majority of all the domains. Duplicate or print this form as per your requirements",
+  "domains": [
+   {
+    "domain": "Able to explain indication(s) and clinical questions(s)",
+    "criteria": [
+     "Shock +/- abdominal / back pain (Is there a AAA?)"
+    ]
+   },
+   {
+    "domain": "Patient",
+    "criteria": [
+     "Informed (focused scan only)",
+     "Suitable position"
+    ]
+   },
+   {
+    "domain": "Environment",
+    "criteria": [
+     "Lights dimmed if possible",
+     "Adequate privacy"
+    ]
+   },
+   {
+    "domain": "Uses the machine controls appropriately",
+    "criteria": [
+     "Patient demographics (MRN, name, surname, DOB?)",
+     "Probe: curved ideal (NB could also use sector/phased array if curved unavailable, but not ideal)",
+     "Preset: Abdomen",
+     "Depth, gain/TGC, frequency, focus (if available)",
+     "Image labelling/annotation (R/L)"
+    ]
+   },
+   {
+    "domain": "Captures adequate minimum image set and able to identify relevant stuctures. Ensure labeled appropriately",
+    "criteria": [
+     "Transverse plane: Stills or Loops demonstrating each of proximal, middle and distal aorta",
+     "Longitudinal plane: Proximal Aorta/Distal Aorta",
+     "Transverse AP diameter measured at widest point (outer wall to outer wall)",
+     "If AAA present measures size of aneurysm",
+     "Identifies: Aorta, IVC, Vertebral Body, Bifrucation of Aorta. Can demonstrate coeliac trunk, SMA and renal arteries"
+    ]
+   },
+   {
+    "domain": "Able to recognise the following:",
+    "criteria": [
+     "Adequate positive images",
+     "Adequate negative images",
+     "Inadequate images"
+    ]
+   },
+   {
+    "domain": "Able to recognise common artefacts",
+    "criteria": [
+     "Edge artefact",
+     "Scatter (from bowel gas)",
+     "Acoustic shadowing (from vertebral body)"
+    ]
+   },
+   {
+    "domain": "Able to explain limitations and pitfalls",
+    "criteria": [
+     "Unable to say ‘normal Ao’, simply ‘non-aneurysmal’",
+     "Unable to rule out dissection, rupture or leak",
+     "Endoluminal grafts - cannot exclude leaks"
+    ]
+   },
+   {
+    "domain": "Able to explain how positive/ negative/ inadequate scan will affect management",
+    "criteria": []
+   },
+   {
+    "domain": "Completes minimum documentation in clinical record (using institution’s template if available)",
+    "criteria": [
+     "Operator",
+     "Operator accredited in this module Y/N",
+     "Indication",
+     "Focused scan only",
+     "Findings",
+     "Clinical recommendation"
+    ]
+   },
+   {
+    "domain": "Machine care",
+    "criteria": [
+     "Ends the case on the machine",
+     "Wipes off excess gel and cleans probe and machine appropriately",
+     "Returns machine to storage area and places on charge"
+    ]
+   }
+  ],
+  "scale": [
+   "Unsatisfactory",
+   "Needs prompting",
+   "Satisfactory"
+  ],
+  "overall": true
+ },
+ "Lung": {
+  "form": "Lung",
+  "title": "POCUS PASSPORT LUNG US FORMATIVE AND SUMMATIVE ASSESSMENTS",
+  "instructions": "For the satisfactory completion of the summative assessment the candidate should perform at a satisfactory level with minimal prompting in the majority of all the domains. Duplicate or print this form as per your requirements",
+  "domains": [
+   {
+    "domain": "Able to explain indication(s) and clinical questions(s)",
+    "criteria": [
+     "Breathless patient or Shocked patient: Is there Pneumothorax? Pleural fluid? B-pattern? Consolidation?"
+    ]
+   },
+   {
+    "domain": "Patient",
+    "criteria": [
+     "Informed (focused scan only)",
+     "Suitable position"
+    ]
+   },
+   {
+    "domain": "Environment",
+    "criteria": [
+     "Lights dimmed if possible",
+     "Adequate privacy"
+    ]
+   },
+   {
+    "domain": "Uses the machine controls appropriately",
+    "criteria": [
+     "Patient demographics (MRN, name, surname, DOB?)",
+     "Probe: commence with curved (NB could also use sector/phased array, but not ideal) and switch to linear for areas that require close scrutiny",
+     "Tissue harmonics and spatial compounding: off for artifacts (eg B lines), on for actual pathology (eg consolidation, pleural fluid)",
+     "Depth: 10-15cm for B-lines, 3-5cm for pleural sliding",
+     "Focus (if available): at pleural line",
+     "Depth, gain/TGC, frequency, focus (if available)",
+     "Image labelling/annotation: All must be labeled at least ‘R’ or ‘L’ and use either Lichtenstein or Volpicelli terminology, or a combination.\nVolpicelli: R1-4, L1-4\nLichtenstein: ‘Upper-blue’, ‘lower-blue’, ‘PLAPS’, or similar",
+     "Able to demonstrate use of M-mode."
+    ]
+   },
+   {
+    "domain": "Captures adequate minimum image set and able to identify relevant stuctures.",
+    "criteria": [
+     "Right & Left thorax for PTX: highest point including two rib/costal cartilages (+/- M mode)",
+     "Right & Left thorax for pleural fluid: lowest point typically including liver",
+     "Right & Left thorax at least 1 other site. .",
+     "Considers Posterior Imaging for Consolidation"
+    ]
+   },
+   {
+    "domain": "Able to recognise the following:",
+    "criteria": [
+     "Normal anatomy including: ribs, costal cartilages, pleural surface, diaphragm, liver, spleen, heart"
+    ]
+   },
+   {
+    "domain": "Able to recognise or describe common artefacts and findings",
+    "criteria": [
+     "Scatter from air",
+     "Acoustic shadowing from ribs and costal cartilage",
+     "Lung sliding: B-mode +/- M-mode",
+     "Lung pulse: B-mode +/- M-mode",
+     "A-lines (reverberation artifact)",
+     "Pleural space: pneumothorax (B-mode +/- M-mode)",
+     "Pleural space: lung point (B-mode +/- M-mode)",
+     "Pleural space: fluid (B-mode +/- M-mode): Complex vs loculated",
+     "Pleural line abnormalities (thickening and irregularity)",
+     "Lung: B-lines (including causes) and B-pattern",
+     "Lung: consolidation (e.g. subpleural consolidation, shred sign, e.g. hepatisation) (including causes)"
+    ]
+   },
+   {
+    "domain": "Able to explain limitations and pitfalls",
+    "criteria": [
+     "Unable to rule out the following: small PTX, microconsolidation, pulmonary embolism, consolidation that does not reach the pleura",
+     "Differentials for absence of lung sliding"
+    ]
+   },
+   {
+    "domain": "Able to explain how positive/ negative/ inadequate scan will affect management",
+    "criteria": []
+   },
+   {
+    "domain": "Completes minimum documentation in clinical record (using institution’s template if available)",
+    "criteria": [
+     "Operator",
+     "Operator accredited in this module Y/N",
+     "Indication",
+     "Focused scan only",
+     "Findings",
+     "Clinical recommendation"
+    ]
+   },
+   {
+    "domain": "Machine care",
+    "criteria": [
+     "Ends the case on the machine",
+     "Wipes off excess gel and cleans probe and machine appropriately",
+     "Returns machine to storage area and places on charge"
+    ]
+   }
+  ],
+  "scale": [
+   "Unsatisfactory",
+   "Needs prompting",
+   "Satisfactory"
+  ],
+  "overall": true
+ },
+ "FELS": {
+  "form": "FELS",
+  "title": "POCUS PASSPORT FELS FORMATIVE AND SUMMATIVE ASSESSMENTS",
+  "instructions": "For the satisfactory completion of the summative assessment the candidate should perform at a satisfactory level with minimal prompting in the majority of all the domains. Duplicate or print this form as per your requirements",
+  "domains": [
+   {
+    "domain": "Able to explain indication(s) and clinical questions(s)",
+    "criteria": [
+     "Cardiac Arrest: Is there organised cardiac activity? Is there a reversible cause for the arrest?",
+     "Shocked patient: What is the cause / what type of shock (e.g. cardiogenic, obstructive, hypovolaemic)?",
+     "Chest pain: is there a pericardial effusion?"
+    ]
+   },
+   {
+    "domain": "Patient",
+    "criteria": [
+     "Informed (focused scan only)",
+     "Suitable position"
+    ]
+   },
+   {
+    "domain": "Environment",
+    "criteria": [
+     "Lights dimmed if possible",
+     "Adequate privacy"
+    ]
+   },
+   {
+    "domain": "Uses the machine controls appropriately",
+    "criteria": [
+     "Patient demographics (MRN, name, surname, DOB?)",
+     "Probe: Phased array (curvilinear for subcoastal)",
+     "Preset: Cardiac",
+     "Depth, gain/TGC, frequency, focus (if available)",
+     "Image labelling/annotation (R/L)"
+    ]
+   },
+   {
+    "domain": "Captures adequate minimum cineloops and able to identify relevant stuctures. Ensure labeled appropriately",
+    "criteria": [
+     "Subcostal / subxiphoid: cardiac 4-chamber",
+     "Subcostal / subxiphoid: IVC transverse (and sagittal ideal) Confirms IVC by demonstrating continuity with either right atrium or hepatic veins.",
+     "Parasternal long axis (PLAX): demonstrating mitral and aortic valves",
+     "Parasternal short axis (PSAX): at level of mitral valve and/or papillary muscles",
+     "Apical 4 and/or 5 chamber",
+     "Identifies Normal anatomy including: ribs, pleural surface, diaphragm, liver, spleen, heart, pericardial space, all cardiac chambers (esp telling RV and LV apart), aortic and mitral (and tricuspid?) valves, IVC"
+    ]
+   },
+   {
+    "domain": "Able to recognise the following (as appropriate):",
+    "criteria": [
+     "Cardiac Standstill",
+     "Grossly reduced LV cardiac activity",
+     "Hyperdynamic LV",
+     "Pericardial effusion without signs of tamponade",
+     "Pericardial fluid with signs of tamponade",
+     "RV compressing LV",
+     "Distended or collapsing or non contributary IVC"
+    ]
+   },
+   {
+    "domain": "Able to recognise common artefacts",
+    "criteria": [
+     "Mirror Image artefact",
+     "Scatter (from bowel gas/lung)",
+     "Acoustic shadowing (from ribs)"
+    ]
+   },
+   {
+    "domain": "Asks (without prompting) the following questions",
+    "criteria": [
+     "Is there organised cardiac activity?",
+     "What is estimated LV function",
+     "Is the RV approaching 1:1 ratio to LV and is there septal bowing?",
+     "Is there a pericardial effusion/tamponade?",
+     "Is the IVC distended, collapsing or non-contributary?"
+    ]
+   },
+   {
+    "domain": "Able to explain limitations and pitfalls of the exam",
+    "criteria": [
+     "2D study only, no M-mode or Doppler.Unable to rule out diastolic dysfunction, regional wall motion abnormality, valvular disease"
+    ]
+   },
+   {
+    "domain": "Able to explain how findings of the scan will affect management",
+    "criteria": []
+   },
+   {
+    "domain": "Completes minimum documentation in clinical record (using institution’s template if available)",
+    "criteria": [
+     "Operator",
+     "Operator accredited in this module Y/N",
+     "Indication",
+     "Focused scan only",
+     "Findings",
+     "Clinical recommendation"
+    ]
+   },
+   {
+    "domain": "Machine care",
+    "criteria": [
+     "Ends the case on the machine",
+     "Wipes off excess gel and cleans probe and machine appropriately",
+     "Returns machine to storage area and places on charge"
+    ]
+   }
+  ],
+  "scale": [
+   "Unsatisfactory",
+   "Needs prompting",
+   "Satisfactory"
+  ],
+  "overall": true
+ },
+ "Needle Guidance": {
+  "form": "Needle Guidance",
+  "title": "POCUS PASSPORT NEEDLE GUIDANCE FORMATIVE AND SUMMATIVE ASSESSMENTS",
+  "instructions": "For the satisfactory completion of the summative assessment the candidate should perform at a satisfactory level with minimal prompting in the majority of all the domains. Duplicate or print this form as per your requirements",
+  "domains": [
+   {
+    "domain": "Able to explain indication(s) and clinical questions(s)",
+    "criteria": [
+     "Outline the main indication for procedure"
+    ]
+   },
+   {
+    "domain": "Patient",
+    "criteria": [
+     "Informed (focused scan only)",
+     "Suitable position and machine ergonomics"
+    ]
+   },
+   {
+    "domain": "Environment",
+    "criteria": [
+     "Lights dimmed if possible",
+     "Adequate privacy"
+    ]
+   },
+   {
+    "domain": "Uses the machine controls appropriately",
+    "criteria": [
+     "Patient demographics (MRN, name, surname, DOB?)",
+     "Probe: Linear (may choose curvilinear for some procedures)",
+     "Preset: Selects appropriate pre-set.",
+     "Depth, gain/TGC, frequency, focus (if available)",
+     "Image labelling/annotation (R/L)"
+    ]
+   },
+   {
+    "domain": "Procedural Considerations",
+    "criteria": [
+     "Performs scout scan and identifies target vessel/pathology and insertion site",
+     "Prepares equipment, patient, appropriate PPE",
+     "Prepares sterile probe cover",
+     "Maintains asepsis/sterile field and images target structure",
+     "Inserts needle using real-time POCUS either in plane or out of plane, ideally with angle of insonation as perpendicular as possible to needle",
+     "Completes procedure safely +/- secures line/catheter."
+    ]
+   },
+   {
+    "domain": "Able to recognise the following:",
+    "criteria": [
+     "Normal anatomy including: vein, artery, bone, muscle, fascia, nerve, tendon",
+     "Tip of needle, cannula"
+    ]
+   },
+   {
+    "domain": "Able to recognise common artefacts",
+    "criteria": [
+     "Edge artefact",
+     "Reverberation artefact from needle",
+     "Anisotropy"
+    ]
+   },
+   {
+    "domain": "Able to explain common pitfalls and complications of the procedure",
+    "criteria": []
+   },
+   {
+    "domain": "Completes minimum documentation in clinical record",
+    "criteria": [
+     "Operator",
+     "Indication",
+     "Procedure",
+     "Outcome"
+    ]
+   },
+   {
+    "domain": "Machine care",
+    "criteria": [
+     "Ends the case on the machine",
+     "Disposes of Equipment safely",
+     "Wipes off excess gel and cleans probe and machine appropriately as per hospital guidelines",
+     "Returns machine to storage area and places on charge"
+    ]
+   }
+  ],
+  "scale": [
+   "Unsatisfactory",
+   "Needs prompting",
+   "Satisfactory"
+  ],
+  "overall": true
+ },
+ "UCAT": {
+  "form": "UCAT",
+  "title": "ULTRASOUND COMPETENCY ASSESSMENT TOOL (UCAT): FORMATIVE AND SUMMATIVE ASSESSMENTS",
+  "instructions": "This form should be completed by your supervisor. For the satisfactory completion of the summative assessment the candidate should perform at a competent level with minimal prompting in the majority of all the domains. The candidate should also be rated as independent (I did not need to be there) in the entrustment score. Duplicate or print this form as per your requirements",
+  "domains": [
+   {
+    "domain": "Preparation",
+    "criteria": [
+     "Patient and Sonographer",
+     "Positioning",
+     "Probe Selection",
+     "Appropriate Clinical Indication",
+     "Initial Settings (Pre-set, depth)",
+     "Ensures Clean Transducer"
+    ]
+   },
+   {
+    "domain": "Image Acquisition",
+    "criteria": [
+     "Hand and Probe positioning",
+     "Identify Appropriate Landmarks",
+     "Thorough visualisation of target",
+     "Efficiency of Probe Motion",
+     "Appropriate measurements",
+     "Troubleshoots technical limitations"
+    ]
+   },
+   {
+    "domain": "Image Optimisation",
+    "criteria": [
+     "Centre area of interest",
+     "Overall image quality for interpretation",
+     "Troubleshoots patient obstacles",
+     "Optimises machine settings (gain, focal zone, depth, frequency)"
+    ]
+   },
+   {
+    "domain": "Clinical Integration",
+    "criteria": [
+     "Appropriate Interpretation",
+     "Understands limitations of US scan",
+     "Utilises information from POCUS to appropriately inform management",
+     "Performs multiple POCUS exams when appropriate",
+     "Communicates finding to patient",
+     "Communicates findings to care team and appropriate documentation",
+     "Considers false positive/negatives as cause of findings",
+     "If Needle Guidance: Safe technique, sterile/aseptic field maintained, successful"
+    ]
+   }
+  ],
+  "scale": [
+   "Competent performance of SOME criteria",
+   "Competent performance of MOST criteria",
+   "Competent performance of ALL criteria"
+  ],
+  "overall": false,
+  "entrustment": [
+   "I had to do",
+   "I had to talk them through",
+   "I had to prompt from time to time",
+   "I needed to be there just in case",
+   "I did not need to be there"
+  ]
+ }
+};

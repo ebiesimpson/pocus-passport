@@ -1,0 +1,735 @@
+/**
+ * Electronic POCUS Passport (EMUGS logbook) - Google Apps Script
+ *
+ * Files in this project: Code.gs, Modules.gs, Review.html, Assess.html, Portal.html
+ * Setup: see the "Setup - Email Sign-off" tab of the spreadsheet.
+ *
+ * Web app routes (deploy: Execute as Me, Access: Anyone):
+ *   ?k=<portal key>   candidate portal: log scans + upload clips, request assessments, view progress
+ *   ?t=<token>        supervisor: review & sign off one logbook entry
+ *   ?a=<token>        supervisor: complete & sign one assessment form (signed PDF is generated)
+ */
+
+const LOG_SHEET = 'Logbook';
+const ASSESS_SHEET = 'Assessments';
+const SETTINGS_SHEET = 'Approval Settings';
+const FIRST_ROW = 3;          // first data row in Logbook and Assessments
+const DRIVE_ROOT = 'POCUS Passport';
+const MAX_UPLOAD_MB = 20;
+
+// Logbook columns (1-based)
+const COL = {
+  date: 1, mrn: 2, dob: 3, context: 4, scanType: 5, indicated: 6, positive: 7,
+  otherType: 8, interp: 9, gold: 10, learning: 11,
+  supInitials: 12, assessment: 13, comments: 14,
+  clips: 15, supName: 16, supEmail: 17, status: 18, sentOn: 19, reviewedOn: 20,
+  signedBy: 21, token: 22
+};
+const LAST_COL = COL.token;
+
+// Assessments register columns (1-based)
+const ACOL = {
+  id: 1, requestedOn: 2, module: 3, form: 4, type: 5, date: 6, hospital: 7, procedure: 8,
+  clips: 9, notes: 10, supName: 11, supEmail: 12, supQual: 13, status: 14, outcome: 15,
+  entrustment: 16, summary: 17, comments: 18, pdf: 19, reviewedOn: 20, signedBy: 21,
+  ratings: 22, token: 23
+};
+const A_LAST = ACOL.token;
+
+const STATUS = { NOT_SENT: 'Not sent', AWAITING: 'Awaiting supervisor', APPROVED: 'Approved', RETURNED: 'Returned for revision' };
+const A_STATUS = { AWAITING: 'Awaiting supervisor', SIGNED: 'Signed off' };
+const ASSESSMENTS = ['3 - Adequate', '2 - Technical Issues', '1 - False Neg', '0 - False Pos'];
+const SCAN_TYPES = ['AAA', 'eFAST', 'FELS', 'Lung', 'Needle Guidance', 'Other'];
+const MODULES = ['AAA', 'eFAST', 'FELS', 'Lung', 'Needle Guidance'];           // as on the Cover Page
+const OUTCOMES = ['Satisfactory (competent)', 'Not yet satisfactory'];
+
+/* ================================================================== menu */
+
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu('POCUS Passport')
+    .addItem('Send selected logbook entries for approval', 'sendSelected')
+    .addItem('Send all unsent logbook entries', 'sendAllUnsent')
+    .addItem('Resend reminder for selected logbook entries', 'remindSelected')
+    .addSeparator()
+    .addItem('Resend reminder for selected assessments', 'remindAssessments')
+    .addSeparator()
+    .addItem('Check setup / show my portal link', 'checkSetup')
+    .addToUi();
+}
+
+/* ================================================================== router */
+
+function doGet(e) {
+  const p = (e && e.parameter) || {};
+  if (p.k) {
+    if (!keyOk_(p.k)) return simplePage_('Link not valid', 'This portal link is not valid. Use the link shown by POCUS Passport > Check setup.');
+    const t = HtmlService.createTemplateFromFile('Portal');
+    t.key = p.k;
+    return t.evaluate().setTitle('My POCUS Passport').addMetaTag('viewport', 'width=device-width, initial-scale=1');
+  }
+  if (p.a) return assessPage_(String(p.a));
+  if (p.t) return reviewPage_(String(p.t));
+  return simplePage_('POCUS Passport', 'Nothing to show here. Please use the link from your email.');
+}
+
+
+/* ================================================================== app API (installable app talks to this) */
+
+/** JSON API for the POCUS Passport app. Body: {"action": "...", "key": "<portal key>", "data": {...}} */
+function doPost(e) {
+  let out;
+  try {
+    const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    const fn = APP_API_[req.action];
+    if (!fn) throw new Error('Unknown action: ' + req.action);
+    requireKey_(req.key);
+    out = { ok: true, val: fn(req.key, req.data || {}) };
+  } catch (err) {
+    out = { ok: false, err: (err && err.message) || String(err) };
+  }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+const APP_API_ = {
+  ping: function () { const s = getSettings_(); return { candidate: s.candidateName, hospital: s.hospital, version: 2 }; },
+  portalData: function (key) { return portalData(key); },
+  uploadClip: function (key, d) { return uploadClip(key, d); },
+  saveScan: function (key, d) { return once_(d.clientId, function () { return saveScan(key, d); }); },
+  requestAssessment: function (key, d) { return once_(d.clientId, function () { return requestAssessment(key, d); }); }
+};
+
+/** Run fn once per client id (protects against duplicates when the app retries after a dropped connection). */
+function once_(clientId, fn) {
+  if (!clientId) return fn();
+  const cache = CacheService.getScriptCache();
+  const k = 'cid_' + String(clientId).slice(0, 80);
+  const lock = LockService.getScriptLock(); lock.waitLock(25000);
+  try {
+    const hit = cache.get(k);
+    if (hit) return JSON.parse(hit);
+    const r = fn();
+    cache.put(k, JSON.stringify(r), 21600);
+    return r;
+  } finally { lock.releaseLock(); }
+}
+
+/* ================================================================== candidate portal (server side) */
+
+function portalData(key) {
+  requireKey_(key);
+  const s = getSettings_();
+  const log = logSheet_(), asg = sheet_(ASSESS_SHEET);
+  const lv = dataRows_(log, LAST_COL).filter(function (x) { return x.v[COL.date - 1] !== '' && x.v[COL.scanType - 1] !== ''; });
+  const av = dataRows_(asg, A_LAST).filter(function (x) { return x.v[ACOL.id - 1] !== ''; });
+
+  const counts = MODULES.map(function (m) {
+    const L = lv.filter(function (x) { return x.v[COL.scanType - 1] === m; });
+    const A = av.filter(function (x) { return x.v[ACOL.module - 1] === m; });
+    return {
+      module: m,
+      logged: L.length,
+      approved: L.filter(function (x) { return x.v[COL.status - 1] === STATUS.APPROVED; }).length,
+      adequate: L.filter(function (x) { return x.v[COL.assessment - 1] === ASSESSMENTS[0]; }).length,
+      formative: A.filter(function (x) { return x.v[ACOL.type - 1] === 'Formative' && x.v[ACOL.status - 1] === A_STATUS.SIGNED; }).length,
+      summative: A.filter(function (x) { return x.v[ACOL.type - 1] === 'Summative' && String(x.v[ACOL.outcome - 1]).indexOf('Satisfactory') === 0; }).length
+    };
+  });
+  const recentLog = lv.slice(-15).reverse().map(function (x) {
+    return { row: x.row, date: fmtDate_(x.v[COL.date - 1], false), type: x.v[COL.scanType - 1], status: x.v[COL.status - 1] || STATUS.NOT_SENT, rating: x.v[COL.assessment - 1] || '' };
+  });
+  const recentAssess = av.slice(-10).reverse().map(function (x) {
+    return { id: x.v[ACOL.id - 1], module: x.v[ACOL.module - 1], form: x.v[ACOL.form - 1], type: x.v[ACOL.type - 1],
+      date: fmtDate_(x.v[ACOL.date - 1], false), status: x.v[ACOL.status - 1], outcome: x.v[ACOL.outcome - 1] || '', pdf: x.v[ACOL.pdf - 1] || '' };
+  });
+  return {
+    candidate: s.candidateName, hospital: s.hospital, supName: s.supName, supEmail: s.supEmail,
+    scanTypes: SCAN_TYPES, modules: MODULES, maxMb: MAX_UPLOAD_MB,
+    counts: counts, recentLog: recentLog, recentAssess: recentAssess
+  };
+}
+
+/** Upload one clip/image (base64) into Drive: POCUS Passport/Clips/<label>. Returns its link. */
+function uploadClip(key, f) {
+  requireKey_(key);
+  f = f || {};
+  const mime = String(f.mime || '');
+  if (!/^(video|image)\//.test(mime)) throw new Error(f.name + ': only video or image files can be uploaded.');
+  const bytes = Utilities.base64Decode(String(f.data || ''));
+  if (bytes.length > MAX_UPLOAD_MB * 1024 * 1024) throw new Error(f.name + ' is larger than ' + MAX_UPLOAD_MB + ' MB.');
+  const label = String(f.label || 'Unsorted').replace(/[\\\/:*?"<>|]/g, '-').slice(0, 80);
+  const folder = folder_([DRIVE_ROOT, 'Clips', label]);
+  const safeName = String(f.name || 'clip').replace(/[\\\/:*?"<>|]/g, '-').slice(0, 120);
+  const file = folder.createFile(Utilities.newBlob(bytes, mime, safeName));
+  let shared = 'private';
+  if (getSettings_().clipSharing !== 'Supervisor only') {
+    try { file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); shared = 'link'; } catch (err) { shared = 'private'; }
+  }
+  return { url: file.getUrl(), name: safeName, shared: shared };
+}
+
+/** Save a logbook entry from the portal. Optionally send it for sign-off straight away. */
+function saveScan(key, f) {
+  requireKey_(key);
+  f = f || {};
+  if (!f.date) throw new Error('Date is required.');
+  if (SCAN_TYPES.indexOf(f.scanType) < 0) throw new Error('Choose a scan type.');
+  if (!String(f.interp || '').trim()) throw new Error('"My interpretation" is required.');
+  if (f.send && !isEmail_(f.supEmail || getSettings_().supEmail)) throw new Error('Add a supervisor email to send for sign-off.');
+
+  const lock = LockService.getScriptLock(); const owned = lock.hasLock(); if (!owned) lock.waitLock(20000);
+  let row;
+  try {
+    const sh = logSheet_();
+    row = firstFreeRow_(sh, [COL.date, COL.scanType, COL.interp], LAST_COL);
+    const put = function (c, v) { sh.getRange(row, c).setValue(v); };
+    put(COL.date, parseDate_(f.date));
+    put(COL.mrn, String(f.mrn || '').trim());
+    put(COL.dob, String(f.dob || '').trim());
+    put(COL.context, String(f.context || '').trim());
+    put(COL.scanType, f.scanType);
+    put(COL.indicated, f.indicated === true || f.indicated === 'Yes');
+    put(COL.positive, f.positive === 'Yes' || f.positive === 'No' ? f.positive : '');
+    put(COL.otherType, String(f.otherType || '').trim());
+    put(COL.interp, String(f.interp || '').trim());
+    put(COL.gold, String(f.gold || '').trim());
+    put(COL.learning, String(f.learning || '').trim());
+    put(COL.clips, (f.clips || []).join('\n'));
+    put(COL.supName, String(f.supName || '').trim());
+    put(COL.supEmail, String(f.supEmail || '').trim());
+    put(COL.status, STATUS.NOT_SENT);
+    SpreadsheetApp.flush();
+  } finally { if (!owned) lock.releaseLock(); }
+
+  let sent = null;
+  if (f.send) {
+    const out = sendRows_([row], false);
+    sent = out.sent.length ? out.sent[0] : ('Not sent: ' + out.skipped.join(' '));
+  }
+  return { row: row, sent: sent };
+}
+
+/** Create an assessment request and email the supervisor. */
+function requestAssessment(key, f) {
+  requireKey_(key);
+  f = f || {};
+  const s = getSettings_();
+  const formKey = f.form === 'UCAT' ? 'UCAT' : f.module;
+  if (MODULES.indexOf(f.module) < 0 && !(f.form === 'UCAT' && f.module === 'Other')) throw new Error('Choose a module.');
+  if (!MODULE_FORMS[formKey]) throw new Error('Unknown assessment form.');
+  if (['Formative', 'Summative'].indexOf(f.type) < 0) throw new Error('Choose formative or summative.');
+  if (!f.date) throw new Error('Date of assessment is required.');
+  const supName = String(f.supName || '').trim() || s.supName;
+  const supEmail = String(f.supEmail || '').trim() || s.supEmail;
+  if (!isEmail_(supEmail)) throw new Error('Add a valid supervisor email.');
+  const url = webAppUrl_(s);
+  if (!url) throw new Error('Web app URL is missing on the Approval Settings tab.');
+
+  const lock = LockService.getScriptLock(); const owned = lock.hasLock(); if (!owned) lock.waitLock(20000);
+  let row, id, token;
+  try {
+    const sh = sheet_(ASSESS_SHEET);
+    row = firstFreeRow_(sh, [ACOL.id], A_LAST);
+    id = 'A-' + Utilities.formatDate(new Date(), tz_(), 'yyMMdd') + '-' + ('00' + (row - FIRST_ROW + 1)).slice(-3);
+    token = newToken_();
+    const vals = [];
+    vals[ACOL.id - 1] = id; vals[ACOL.requestedOn - 1] = new Date(); vals[ACOL.module - 1] = f.module;
+    vals[ACOL.form - 1] = f.form === 'UCAT' ? 'UCAT' : 'Module form'; vals[ACOL.type - 1] = f.type;
+    vals[ACOL.date - 1] = parseDate_(f.date); vals[ACOL.hospital - 1] = String(f.hospital || s.hospital || '').trim();
+    vals[ACOL.procedure - 1] = String(f.procedure || '').trim(); vals[ACOL.clips - 1] = (f.clips || []).join('\n');
+    vals[ACOL.notes - 1] = String(f.notes || '').trim(); vals[ACOL.supName - 1] = supName; vals[ACOL.supEmail - 1] = supEmail;
+    vals[ACOL.status - 1] = A_STATUS.AWAITING; vals[ACOL.token - 1] = token;
+    for (let i = 0; i < A_LAST; i++) if (vals[i] === undefined) vals[i] = '';
+    sh.getRange(row, 1, 1, A_LAST).setValues([vals]);
+    SpreadsheetApp.flush();
+  } finally { if (!owned) lock.releaseLock(); }
+
+  sendAssessmentEmail_(row, false);
+  return { id: id, row: row, to: supEmail };
+}
+
+/* ================================================================== logbook sign-off */
+
+function sendSelected() { report_(sendRows_(selectedRows_(LOG_SHEET), false)); }
+function remindSelected() { report_(sendRows_(selectedRows_(LOG_SHEET), true)); }
+
+function sendAllUnsent() {
+  const rows = dataRows_(logSheet_(), LAST_COL).filter(function (x) {
+    const st = String(x.v[COL.status - 1] || '');
+    return x.v[COL.date - 1] !== '' && x.v[COL.scanType - 1] !== '' && (st === '' || st === STATUS.NOT_SENT);
+  }).map(function (x) { return x.row; });
+  if (!rows.length) { alert_('Nothing to send: every logged entry has already been sent.'); return; }
+  report_(sendRows_(rows, false));
+}
+
+function sendRows_(rows, isReminder) {
+  const out = { sent: [], skipped: [] };
+  if (!rows.length) { out.skipped.push('No logbook rows selected (data starts on row ' + FIRST_ROW + ').'); return out; }
+  const s = getSettings_();
+  const url = webAppUrl_(s);
+  if (!url) { out.skipped.push('Web app URL is missing. Do setup steps 5 and 6, or run Check setup.'); return out; }
+
+  const sh = logSheet_();
+  rows.forEach(function (row) {
+    const v = sh.getRange(row, 1, 1, LAST_COL).getValues()[0];
+    const label = 'Row ' + row;
+    const status = String(v[COL.status - 1] || '');
+    if (v[COL.date - 1] === '' || v[COL.scanType - 1] === '') { out.skipped.push(label + ': date and scan type are required.'); return; }
+    if (String(v[COL.interp - 1]).trim() === '') { out.skipped.push(label + ': add "My Interpretation" before sending.'); return; }
+    if (status === STATUS.APPROVED) { out.skipped.push(label + ': already approved.'); return; }
+    if (isReminder && status !== STATUS.AWAITING) { out.skipped.push(label + ': reminders are only for entries awaiting the supervisor.'); return; }
+
+    const supName = String(v[COL.supName - 1] || '').trim() || s.supName;
+    const supEmail = String(v[COL.supEmail - 1] || '').trim() || s.supEmail;
+    if (!isEmail_(supEmail)) { out.skipped.push(label + ': no valid supervisor email (column Q or Approval Settings).'); return; }
+
+    let token = String(v[COL.token - 1] || '');
+    if (!isReminder || !token) token = newToken_();
+    sh.getRange(row, COL.supName).setValue(supName);
+    sh.getRange(row, COL.supEmail).setValue(supEmail);
+    sh.getRange(row, COL.token).setValue(token);
+    sh.getRange(row, COL.status).setValue(STATUS.AWAITING);
+    if (!isReminder) sh.getRange(row, COL.sentOn).setValue(new Date());
+    SpreadsheetApp.flush();
+
+    const entry = entryView_(v, s);
+    if (s.clipSharing === 'Supervisor only') shareClips_(entry.clips, supEmail);
+    const link = url + (url.indexOf('?') >= 0 ? '&' : '?') + 't=' + encodeURIComponent(token);
+    MailApp.sendEmail({
+      to: supEmail,
+      subject: (isReminder ? 'Reminder: ' : '') + 'POCUS Passport sign-off: ' + entry.scanType + ', ' + entry.date + ' (' + (s.candidateName || 'candidate') + ')',
+      htmlBody: logbookEmail_(entry, supName, link, isReminder),
+      replyTo: s.candidateEmail,
+      name: (s.candidateName || 'POCUS Passport') + ' (POCUS Passport)'
+    });
+    out.sent.push(label + ' > ' + supEmail);
+  });
+  return out;
+}
+
+function reviewPage_(token) {
+  const found = findByToken_(logSheet_(), COL.token, LAST_COL, token);
+  if (!found) return simplePage_('Link not valid', 'This sign-off link is not valid, or the candidate has since sent a newer one. Please use the most recent email.');
+  const v = found.values, status = String(v[COL.status - 1] || '');
+  if (status !== STATUS.AWAITING) return simplePage_('Already reviewed', 'This entry is already marked "' + status + '" (' + fmtDate_(v[COL.reviewedOn - 1], true) + '). No further action is needed.');
+  const t = HtmlService.createTemplateFromFile('Review');
+  t.token = token; t.entry = entryView_(v, getSettings_()); t.assessments = ASSESSMENTS;
+  return t.evaluate().setTitle('POCUS Passport sign-off').addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+/** Called from Review.html */
+function submitReview(token, f) {
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const found = findByToken_(logSheet_(), COL.token, LAST_COL, token);
+    if (!found) throw new Error('This link is no longer valid. Please use the most recent email from the candidate.');
+    const row = found.row, v = found.values;
+    if (String(v[COL.status - 1]) !== STATUS.AWAITING) throw new Error('This entry has already been reviewed.');
+    f = f || {};
+    const decision = f.decision === 'approve' ? STATUS.APPROVED : (f.decision === 'return' ? STATUS.RETURNED : '');
+    const email = String(f.email || '').trim().toLowerCase();
+    const name = String(f.name || '').trim();
+    const initials = String(f.initials || '').trim().toUpperCase().slice(0, 6);
+    const assessment = String(f.assessment || '');
+    const comments = String(f.comments || '').trim().slice(0, 2000);
+    if (!decision) throw new Error('Choose Approve or Return for revision.');
+    if (!email || email !== String(v[COL.supEmail - 1] || '').trim().toLowerCase()) throw new Error('That email does not match the supervisor this entry was sent to. Enter the address the email arrived at.');
+    if (!name) throw new Error('Enter your name.');
+    if (!initials) throw new Error('Enter your initials.');
+    if (decision === STATUS.APPROVED && ASSESSMENTS.indexOf(assessment) < 0) throw new Error('Choose a qualitative assessment.');
+    if (decision === STATUS.RETURNED && !comments) throw new Error('Add a comment so the candidate knows what to fix.');
+
+    const sh = logSheet_();
+    sh.getRange(row, COL.supInitials).setValue(initials);
+    if (ASSESSMENTS.indexOf(assessment) >= 0) sh.getRange(row, COL.assessment).setValue(assessment);
+    if (comments) sh.getRange(row, COL.comments).setValue(comments);
+    sh.getRange(row, COL.supName).setValue(name);
+    sh.getRange(row, COL.status).setValue(decision);
+    sh.getRange(row, COL.reviewedOn).setValue(new Date());
+    sh.getRange(row, COL.signedBy).setValue(name + ' <' + email + '>');
+    SpreadsheetApp.flush();
+
+    const s = getSettings_(), e = entryView_(v, s);
+    if (isEmail_(s.candidateEmail)) {
+      MailApp.sendEmail({
+        to: s.candidateEmail,
+        subject: 'POCUS Passport: ' + decision + ' (' + e.scanType + ', ' + e.date + ')',
+        htmlBody: wrap_('<p><b>' + esc_(decision) + '</b> by ' + esc_(name) + '</p><p>Logbook row ' + row + ': ' + esc_(e.scanType) + ', ' + esc_(e.date) + '</p>' +
+          (assessment ? '<p>Qualitative assessment: <b>' + esc_(assessment) + '</b></p>' : '') +
+          (comments ? '<p>Comments:<br><span style="white-space:pre-wrap">' + esc_(comments) + '</span></p>' : '') +
+          (decision === STATUS.RETURNED ? '<p>Update the entry in the Logbook tab, then send it again from the POCUS Passport menu.</p>' : '') +
+          '<p><a href="' + SpreadsheetApp.getActive().getUrl() + '">Open your logbook</a></p>')
+      });
+    }
+    return { ok: true, decision: decision };
+  } finally { lock.releaseLock(); }
+}
+
+/* ================================================================== assessment sign-off */
+
+function remindAssessments() {
+  const rows = selectedRows_(ASSESS_SHEET);
+  const out = { sent: [], skipped: [] };
+  const sh = sheet_(ASSESS_SHEET);
+  rows.forEach(function (r) {
+    const v = sh.getRange(r, 1, 1, A_LAST).getValues()[0];
+    if (v[ACOL.status - 1] !== A_STATUS.AWAITING) { out.skipped.push('Row ' + r + ': not awaiting the supervisor.'); return; }
+    sendAssessmentEmail_(r, true); out.sent.push('Row ' + r + ' > ' + v[ACOL.supEmail - 1]);
+  });
+  if (!rows.length) out.skipped.push('Select row(s) in the Assessments tab first.');
+  report_(out);
+}
+
+function sendAssessmentEmail_(row, isReminder) {
+  const s = getSettings_();
+  const v = sheet_(ASSESS_SHEET).getRange(row, 1, 1, A_LAST).getValues()[0];
+  const a = assessView_(v, s);
+  if (s.clipSharing === 'Supervisor only') shareClips_(a.clips, a.supEmail);
+  const url = webAppUrl_(s);
+  const link = url + (url.indexOf('?') >= 0 ? '&' : '?') + 'a=' + encodeURIComponent(v[ACOL.token - 1]);
+  const rows = [['Candidate', a.candidate], ['Assessment', a.formTitleShort], ['Formative / summative', a.type], ['Date of assessment', a.date],
+    ['Hospital', a.hospital], ['Procedure performed', a.procedure], ["Candidate's notes", a.notes]];
+  MailApp.sendEmail({
+    to: a.supEmail,
+    subject: (isReminder ? 'Reminder: ' : '') + 'POCUS Passport assessment to complete: ' + a.formTitleShort + ', ' + a.type + ' (' + (s.candidateName || 'candidate') + ')',
+    htmlBody: wrap_('<p>Dear ' + esc_(a.supName || 'Supervisor') + ',</p><p>' + (isReminder ? 'A gentle reminder: ' : '') + esc_(a.candidate || 'A candidate') +
+      ' has asked you to complete and sign a POCUS Passport assessment.</p>' + table_(rows) + clipsList_(a.clips) +
+      button_(link, 'Complete assessment & sign') +
+      '<p style="font-size:12px;color:#666">The form follows the official EMUGS/ACEM assessment page. When you sign, a PDF of the completed page is created and emailed to you and the candidate. ' +
+      'The link works once and only with the email address this message was sent to. No Google account is needed.</p>'),
+    replyTo: s.candidateEmail,
+    name: (s.candidateName || 'POCUS Passport') + ' (POCUS Passport)'
+  });
+}
+
+function assessPage_(token) {
+  const found = findByToken_(sheet_(ASSESS_SHEET), ACOL.token, A_LAST, token);
+  if (!found) return simplePage_('Link not valid', 'This assessment link is not valid. Please use the most recent email from the candidate.');
+  const v = found.values;
+  if (v[ACOL.status - 1] !== A_STATUS.AWAITING) return simplePage_('Already signed', 'This assessment was signed on ' + fmtDate_(v[ACOL.reviewedOn - 1], true) + '. No further action is needed.');
+  const t = HtmlService.createTemplateFromFile('Assess');
+  t.token = token;
+  t.a = assessView_(v, getSettings_());
+  t.def = MODULE_FORMS[t.a.formKey];
+  t.outcomes = OUTCOMES;
+  return t.evaluate().setTitle('POCUS Passport assessment').addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+/** Called from Assess.html */
+function submitAssessment(token, f) {
+  const lock = LockService.getScriptLock(); lock.waitLock(25000);
+  try {
+    const sh = sheet_(ASSESS_SHEET);
+    const found = findByToken_(sh, ACOL.token, A_LAST, token);
+    if (!found) throw new Error('This link is no longer valid.');
+    const row = found.row, v = found.values;
+    if (v[ACOL.status - 1] !== A_STATUS.AWAITING) throw new Error('This assessment has already been signed.');
+    const s = getSettings_(), a = assessView_(v, s), def = MODULE_FORMS[a.formKey];
+    f = f || {};
+
+    const email = String(f.email || '').trim().toLowerCase();
+    if (!email || email !== String(a.supEmail).trim().toLowerCase()) throw new Error('That email does not match the supervisor this assessment was sent to. Enter the address the email arrived at.');
+    const name = String(f.name || '').trim(), qual = String(f.qual || '').trim();
+    if (!name) throw new Error('Enter your name.');
+    if (!qual) throw new Error('Enter your qualifications (as on the paper form).');
+    if (f.confirm !== true) throw new Error('Tick the declaration to sign.');
+
+    const ratings = (f.ratings || []).map(String);
+    if (ratings.length !== def.domains.length) throw new Error('Rate every domain.');
+    ratings.forEach(function (r, i) { if (def.scale.indexOf(r) < 0) throw new Error('Rate domain ' + (i + 1) + ': ' + def.domains[i].domain); });
+    let overall = '';
+    if (def.overall) { overall = String(f.overall || ''); if (def.scale.indexOf(overall) < 0) throw new Error('Choose the overall assessment.'); }
+    let entrust = '';
+    if (def.entrustment) { entrust = String(f.entrustment || ''); if (def.entrustment.indexOf(entrust) < 0) throw new Error('Choose the entrustment score.'); }
+    const outcome = String(f.outcome || '');
+    if (OUTCOMES.indexOf(outcome) < 0) throw new Error('Choose the outcome.');
+    const comments = String(f.comments || '').trim().slice(0, 4000);
+    if (outcome !== OUTCOMES[0] && !comments) throw new Error('Add comments so the candidate knows what to work on.');
+
+    const now = new Date();
+    const record = { domains: def.domains.map(function (d, i) { return { domain: d.domain, rating: ratings[i] }; }), overall: overall, entrustment: entrust };
+    const tally = {}; def.scale.forEach(function (x) { tally[x] = 0; }); ratings.forEach(function (r) { tally[r]++; });
+    const summary = def.scale.map(function (x) { return shortScale_(x) + ': ' + tally[x]; }).join(', ') + (overall ? ' | Overall: ' + overall : '');
+    const signer = { name: name, qual: qual, email: email, at: now, id: String(token).slice(0, 8).toUpperCase() };
+
+    // Signed PDF of the assessment page
+    const pdf = Utilities.newBlob(assessmentPdfHtml_(a, def, record, outcome, comments, signer), 'text/html', 'form.html')
+      .getAs('application/pdf')
+      .setName(a.id + ' ' + a.formTitleShort + ' ' + a.type + ' ' + Utilities.formatDate(now, tz_(), 'yyyy-MM-dd') + ' (signed).pdf');
+    const file = folder_([DRIVE_ROOT, 'Signed assessments']).createFile(pdf);
+
+    const put = function (c, x) { sh.getRange(row, c).setValue(x); };
+    put(ACOL.supName, name); put(ACOL.supQual, qual); put(ACOL.status, A_STATUS.SIGNED); put(ACOL.outcome, outcome);
+    put(ACOL.entrustment, entrust); put(ACOL.summary, summary); put(ACOL.comments, comments); put(ACOL.pdf, file.getUrl());
+    put(ACOL.reviewedOn, now); put(ACOL.signedBy, name + ' <' + email + '>'); put(ACOL.ratings, JSON.stringify(record));
+    SpreadsheetApp.flush();
+
+    const body = wrap_('<p><b>' + esc_(a.formTitleShort) + ' (' + esc_(a.type) + ')</b> signed by ' + esc_(name) + ', ' + esc_(qual) + '.</p>' +
+      '<p>Outcome: <b>' + esc_(outcome) + '</b>' + (entrust ? '<br>Entrustment: ' + esc_(entrust) : '') + '</p>' +
+      '<p>' + esc_(summary) + '</p>' + (comments ? '<p>Comments:<br><span style="white-space:pre-wrap">' + esc_(comments) + '</span></p>' : '') +
+      '<p>The signed assessment page is attached.</p>');
+    const subject = 'POCUS Passport: ' + a.formTitleShort + ' ' + a.type.toLowerCase() + ' assessment signed (' + outcome + ')';
+    if (isEmail_(s.candidateEmail)) MailApp.sendEmail({ to: s.candidateEmail, subject: subject, htmlBody: body, attachments: [pdf] });
+    MailApp.sendEmail({ to: a.supEmail, subject: 'Copy: ' + subject, htmlBody: body, attachments: [pdf], name: 'POCUS Passport' });
+    return { ok: true, outcome: outcome };
+  } finally { lock.releaseLock(); }
+}
+
+function assessmentPdfHtml_(a, def, rec, outcome, comments, signer) {
+  const td = 'border:1px solid #888;padding:4px 6px;vertical-align:top;font-size:9pt;';
+  const th = td + 'background:#1c4587;color:#fff;font-weight:bold;';
+  const head = '<tr><td style="' + th + 'width:24%">DOMAIN</td><td style="' + th + '">MINIMUM ACCEPTABLE STANDARD</td>' +
+    def.scale.map(function (x) { return '<td style="' + th + 'width:10%;text-align:center">' + esc_(x.toUpperCase()) + '</td>'; }).join('') + '</tr>';
+  const body = def.domains.map(function (d, i) {
+    return '<tr><td style="' + td + 'font-weight:bold">' + esc_(d.domain) + '</td><td style="' + td + '">' +
+      (d.criteria.length ? d.criteria.map(function (c) { return esc_(c); }).join('<br>') : '&nbsp;') + '</td>' +
+      def.scale.map(function (x) { return '<td style="' + td + 'text-align:center;font-weight:bold;font-size:12pt">' + (rec.domains[i].rating === x ? 'X' : '') + '</td>'; }).join('') + '</tr>';
+  }).join('');
+  const overallRow = def.overall ? '<tr><td style="' + td + 'font-weight:bold" colspan="2">Overall Assessment</td>' +
+    def.scale.map(function (x) { return '<td style="' + td + 'text-align:center;font-weight:bold;font-size:12pt">' + (rec.overall === x ? 'X' : '') + '</td>'; }).join('') + '</tr>' : '';
+  const entrust = def.entrustment ? '<p style="font-size:10pt;margin:10px 0 4px"><b>Entrustment score (level of supervisor involvement)</b></p><table style="border-collapse:collapse;width:100%"><tr>' +
+    def.entrustment.map(function (x) { return '<td style="' + td + 'text-align:center;' + (rec.entrustment === x ? 'background:#d9ead3;font-weight:bold' : '') + '">' + (rec.entrustment === x ? 'X ' : '') + esc_(x) + '</td>'; }).join('') + '</tr></table>' : '';
+  const info = [['Candidate name', a.candidate], ['Assessor name', signer.name], ['Qualifications', signer.qual], ['Hospital', a.hospital],
+    ['Module', a.module + (a.form === 'UCAT' ? ' (UCAT)' : '')], ['Formative / Summative', a.type], ['Date', a.date]]
+    .concat(a.procedure ? [['Procedure performed', a.procedure]] : []);
+  return '<html><body style="font-family:Arial,sans-serif;color:#000">' +
+    '<div style="background:#073763;color:#fff;padding:8px 10px;font-weight:bold;font-size:12pt">' + esc_(def.title) + '</div>' +
+    '<table style="border-collapse:collapse;width:100%;margin:8px 0">' + info.map(function (r) {
+      return '<tr><td style="' + td + 'width:28%;font-weight:bold;background:#eef3fa">' + esc_(r[0]) + '</td><td style="' + td + '">' + esc_(r[1]) + '</td></tr>'; }).join('') + '</table>' +
+    '<p style="font-size:8.5pt;color:#333">' + esc_(def.instructions) + '</p>' +
+    '<table style="border-collapse:collapse;width:100%">' + head + body + overallRow + '</table>' + entrust +
+    '<p style="font-size:10pt;margin:12px 0 4px"><b>Comments</b> (what they did well, areas for improvement, future learning goals)</p>' +
+    '<div style="border:1px solid #888;padding:6px;font-size:9.5pt;white-space:pre-wrap;min-height:40px">' + esc_(comments || '-') + '</div>' +
+    '<p style="font-size:10.5pt;margin:12px 0 4px"><b>Outcome: ' + esc_(outcome) + '</b></p>' +
+    '<div style="border:2px solid #1c4587;padding:8px;margin-top:12px;font-size:9pt">' +
+    '<b>Electronically signed</b> by ' + esc_(signer.name) + ', ' + esc_(signer.qual) + '<br>' +
+    'Verified email: ' + esc_(signer.email) + '<br>Signed: ' + esc_(fmtDate_(signer.at, true)) + '<br>' +
+    'Assessment ID: ' + esc_(a.id) + ' &nbsp;|&nbsp; Verification code: ' + esc_(signer.id) + '</div>' +
+    '<p style="font-size:7.5pt;color:#666;margin-top:10px">Generated from the EMUGS POCUS Passport assessment form. Signature captured through a one-time link sent to the assessor\'s email address.</p>' +
+    '</body></html>';
+}
+
+/* ================================================================== setup */
+
+function checkSetup() {
+  const issues = [], ok = [];
+  const ss = SpreadsheetApp.getActive();
+  [LOG_SHEET, ASSESS_SHEET, SETTINGS_SHEET].forEach(function (n) { if (!ss.getSheetByName(n)) issues.push('Tab "' + n + '" not found.'); });
+  if (typeof MODULE_FORMS === 'undefined') issues.push('Modules.gs is missing: add it as a script file named Modules.');
+  let s = getSettings_();
+  if (!s.portalKey) { setSetting_('Candidate portal key', Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 8)); s = getSettings_(); ok.push('Created your private portal key.'); }
+  if (!s.candidateName) issues.push('Approval Settings: Candidate name is empty.'); else ok.push('Candidate: ' + s.candidateName);
+  if (!isEmail_(s.candidateEmail)) issues.push('Approval Settings: Candidate email is not valid.'); else ok.push('Notifications go to: ' + s.candidateEmail);
+  if (!isEmail_(s.supEmail)) ok.push('No default supervisor email (fine if you enter one each time).'); else ok.push('Default supervisor: ' + s.supEmail);
+  const url = webAppUrl_(s);
+  if (!url) issues.push('Web app URL missing: Deploy > New deployment > Web app (Execute as: Me, Access: Anyone), then paste the /exec URL into Approval Settings.');
+  else if (!/\/exec(\?|$)/.test(url)) issues.push('Web app URL should end in /exec (you may have pasted the /dev test URL).');
+  else {
+    const portal = url + '?k=' + s.portalKey;
+    ok.push('YOUR PORTAL LINK (keep it private):\n' + portal);
+    if (s.appUrl) ok.push('ONE-TAP APP CONNECT LINK (open on your phone once):\n' + s.appUrl.replace(/#.*$/, '') + '#connect=' + encodeURIComponent(portal));
+    else ok.push('Using the app? Put its address in "App URL" on Approval Settings to get a one-tap connect link, or paste the portal link into the app.');
+  }
+  try { folder_([DRIVE_ROOT]); ok.push('Drive folder "' + DRIVE_ROOT + '" ready.'); } catch (err) { issues.push('Drive access failed: ' + err.message); }
+  ok.push('Emails left today: ' + MailApp.getRemainingDailyQuota());
+  alert_((issues.length ? 'To fix:\n- ' + issues.join('\n- ') + '\n\n' : 'Setup looks complete.\n\n') + 'OK:\n- ' + ok.join('\n- '));
+}
+
+/* ================================================================== helpers */
+
+function sheet_(name) {
+  const sh = SpreadsheetApp.getActive().getSheetByName(name);
+  if (!sh) throw new Error('Tab "' + name + '" not found.');
+  return sh;
+}
+function logSheet_() { return sheet_(LOG_SHEET); }
+function tz_() { return SpreadsheetApp.getActive().getSpreadsheetTimeZone() || Session.getScriptTimeZone(); }
+
+function getSettings_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(SETTINGS_SHEET);
+  const map = {};
+  if (sh) sh.getRange(1, 1, Math.max(sh.getLastRow(), 1), 2).getValues().forEach(function (r) {
+    if (r[0] !== '') map[String(r[0]).trim().toLowerCase()] = String(r[1]).trim();
+  });
+  let owner = '';
+  try { owner = Session.getEffectiveUser().getEmail(); } catch (err) { owner = ''; }
+  return {
+    candidateName: map['candidate name'] || '', candidateEmail: map['candidate email'] || owner,
+    supName: map['default supervisor name'] || '', supEmail: map['default supervisor email'] || '',
+    hospital: map['hospital'] || '', webAppUrl: map['web app url'] || '',
+    portalKey: map['candidate portal key'] || '', clipSharing: map['clip sharing'] || 'Anyone with the link',
+    appUrl: map['app url'] || ''
+  };
+}
+
+function setSetting_(label, value) {
+  const sh = sheet_(SETTINGS_SHEET);
+  const vals = sh.getRange(1, 1, sh.getLastRow(), 1).getValues();
+  for (let i = 0; i < vals.length; i++) if (String(vals[i][0]).trim().toLowerCase() === label.toLowerCase()) { sh.getRange(i + 1, 2).setValue(value); return; }
+  throw new Error('Setting "' + label + '" not found on ' + SETTINGS_SHEET);
+}
+
+function keyOk_(k) { const s = getSettings_(); return !!s.portalKey && s.portalKey.length >= 20 && String(k) === s.portalKey; }
+function requireKey_(k) { if (!keyOk_(k)) throw new Error('Portal link not valid. Open it again from POCUS Passport > Check setup.'); }
+
+function webAppUrl_(s) {
+  if (s.webAppUrl) return s.webAppUrl;
+  try { return ScriptApp.getService().getUrl() || ''; } catch (err) { return ''; }
+}
+
+function newToken_() { return Utilities.getUuid() + '-' + Utilities.getUuid().slice(0, 8); }
+
+function dataRows_(sh, nCols) {
+  const last = sh.getLastRow();
+  if (last < FIRST_ROW) return [];
+  return sh.getRange(FIRST_ROW, 1, last - FIRST_ROW + 1, nCols).getValues().map(function (v, i) { return { row: FIRST_ROW + i, v: v }; });
+}
+
+/** First row (from FIRST_ROW) where all the given key columns are empty. */
+function firstFreeRow_(sh, keyCols, nCols) {
+  const rows = dataRows_(sh, nCols);
+  for (let i = 0; i < rows.length; i++) {
+    if (keyCols.every(function (c) { return rows[i].v[c - 1] === ''; })) return rows[i].row;
+  }
+  return Math.max(sh.getLastRow() + 1, FIRST_ROW);
+}
+
+function selectedRows_(sheetName) {
+  const sh = SpreadsheetApp.getActiveSheet();
+  if (sh.getName() !== sheetName) { alert_('Go to the ' + sheetName + ' tab and select the row(s) first.'); return []; }
+  const rows = {};
+  sh.getActiveRangeList().getRanges().forEach(function (r) {
+    for (let i = r.getRow(); i < r.getRow() + r.getNumRows(); i++) if (i >= FIRST_ROW) rows[i] = true;
+  });
+  return Object.keys(rows).map(Number).sort(function (a, b) { return a - b; });
+}
+
+function findByToken_(sh, tokenCol, nCols, token) {
+  if (!token || String(token).length < 30) return null;
+  const last = sh.getLastRow();
+  if (last < FIRST_ROW) return null;
+  const tokens = sh.getRange(FIRST_ROW, tokenCol, last - FIRST_ROW + 1, 1).getValues();
+  for (let i = 0; i < tokens.length; i++) {
+    if (String(tokens[i][0]) === String(token)) {
+      const row = FIRST_ROW + i;
+      return { row: row, values: sh.getRange(row, 1, 1, nCols).getValues()[0] };
+    }
+  }
+  return null;
+}
+
+function folder_(path) {
+  let f = DriveApp.getRootFolder();
+  path.forEach(function (name) {
+    const it = f.getFoldersByName(name);
+    f = it.hasNext() ? it.next() : f.createFolder(name);
+  });
+  return f;
+}
+
+function shareClips_(clips, email) {
+  clips.forEach(function (c) {
+    const m = String(c.url).match(/[-\w]{25,}/);
+    if (!m) return;
+    try { DriveApp.getFileById(m[0]).addViewer(email); } catch (err) { /* not a Drive file of ours, or not shareable */ }
+  });
+}
+
+/** Logbook entry as shown to the supervisor. MRN and DOB are deliberately left out. */
+function entryView_(v, s) {
+  const type = String(v[COL.scanType - 1] || ''), other = String(v[COL.otherType - 1] || '').trim();
+  return {
+    candidate: s.candidateName || '', hospital: s.hospital || '',
+    date: fmtDate_(v[COL.date - 1], false),
+    scanType: type === 'Other' && other ? 'Other: ' + other : (other ? type + ' (' + other + ')' : type),
+    context: String(v[COL.context - 1] || ''), indicated: yesNo_(v[COL.indicated - 1]),
+    positive: String(v[COL.positive - 1] || ''), interp: String(v[COL.interp - 1] || ''),
+    gold: String(v[COL.gold - 1] || ''), learning: String(v[COL.learning - 1] || ''),
+    clips: parseLinks_(v[COL.clips - 1])
+  };
+}
+
+function assessView_(v, s) {
+  const form = String(v[ACOL.form - 1] || '');
+  const module = String(v[ACOL.module - 1] || '');
+  const formKey = form === 'UCAT' ? 'UCAT' : module;
+  return {
+    id: String(v[ACOL.id - 1] || ''), candidate: s.candidateName || '', module: module, form: form, formKey: formKey,
+    formTitleShort: form === 'UCAT' ? 'UCAT (' + module + ')' : module,
+    type: String(v[ACOL.type - 1] || ''), date: fmtDate_(v[ACOL.date - 1], false),
+    hospital: String(v[ACOL.hospital - 1] || s.hospital || ''), procedure: String(v[ACOL.procedure - 1] || ''),
+    notes: String(v[ACOL.notes - 1] || ''), clips: parseLinks_(v[ACOL.clips - 1]),
+    supName: String(v[ACOL.supName - 1] || ''), supEmail: String(v[ACOL.supEmail - 1] || '')
+  };
+}
+
+function parseLinks_(cell) {
+  return String(cell || '').split(/[\s,;]+/).filter(function (x) { return /^https?:\/\/\S+$/i.test(x); })
+    .map(function (u, i) { return { url: u, label: 'Clip / image ' + (i + 1) }; });
+}
+
+function shortScale_(x) {
+  const m = String(x).match(/(SOME|MOST|ALL) criteria/i);
+  return m ? m[1].charAt(0) + m[1].slice(1).toLowerCase() + ' criteria' : x;
+}
+
+function logbookEmail_(e, supName, link, isReminder) {
+  const rows = [['Candidate', e.candidate], ['Hospital', e.hospital], ['Date of scan', e.date], ['Scan type', e.scanType],
+    ['Clinical context', e.context], ['Indicated?', e.indicated], ['Positive scan / needle guidance successful', e.positive],
+    ["Candidate's interpretation", e.interp], ['Gold standard result', e.gold], ['Learning points', e.learning]];
+  return wrap_('<p>Dear ' + esc_(supName || 'Supervisor') + ',</p><p>' + (isReminder ? 'A gentle reminder: ' : '') + esc_(e.candidate || 'A candidate') +
+    ' has asked you to review and sign off a POCUS Passport logbook entry.</p>' + table_(rows) + clipsList_(e.clips) +
+    button_(link, 'Review & sign off') +
+    '<p style="font-size:12px;color:#666">In the form you can rate the scan (ACEM/EMUGS qualitative assessment), add comments, and approve or return it. ' +
+    'The link works once and only with the email address this message was sent to. No Google account is needed. ' +
+    'Patient identifiers (MRN, DOB) are not included in this email.</p>');
+}
+
+function table_(rows) {
+  return '<table style="border-collapse:collapse;width:100%;font-size:13px">' + rows.filter(function (r) { return String(r[1] || '').trim() !== ''; }).map(function (r) {
+    return '<tr><td style="padding:6px 10px;border:1px solid #ddd;background:#f3f6fa;font-weight:bold;width:38%;vertical-align:top">' + esc_(r[0]) +
+      '</td><td style="padding:6px 10px;border:1px solid #ddd;white-space:pre-wrap;vertical-align:top">' + esc_(r[1]) + '</td></tr>';
+  }).join('') + '</table>';
+}
+function clipsList_(clips) {
+  return '<p style="margin:14px 0 4px"><b>Images / clips</b></p><ul style="margin-top:0">' + (clips.length
+    ? clips.map(function (c) { return '<li><a href="' + esc_(c.url) + '">' + esc_(c.label) + '</a></li>'; }).join('')
+    : '<li><i>No clip link added.</i></li>') + '</ul>';
+}
+function button_(link, text) {
+  return '<p style="margin:22px 0"><a href="' + esc_(link) + '" style="background:#1c4587;color:#fff;padding:12px 22px;border-radius:4px;text-decoration:none;font-weight:bold">' + esc_(text) + '</a></p>';
+}
+function wrap_(inner) { return '<div style="font-family:Arial,sans-serif;font-size:14px;color:#222;max-width:640px">' + inner + '</div>'; }
+
+function simplePage_(title, msg) {
+  return HtmlService.createHtmlOutput('<div style="font-family:Arial,sans-serif;max-width:560px;margin:40px auto;padding:0 16px"><h2 style="color:#073763">' +
+    esc_(title) + '</h2><p>' + esc_(msg) + '</p></div>').setTitle('POCUS Passport').addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+function report_(out) {
+  let msg = '';
+  if (out.sent.length) msg += 'Sent (' + out.sent.length + '):\n- ' + out.sent.join('\n- ') + '\n\n';
+  if (out.skipped.length) msg += 'Not sent:\n- ' + out.skipped.join('\n- ');
+  alert_(msg || 'Nothing to do.');
+}
+
+function alert_(msg) {
+  try { SpreadsheetApp.getUi().alert('POCUS Passport', msg, SpreadsheetApp.getUi().ButtonSet.OK); } catch (err) { Logger.log(msg); }
+}
+
+function isDate_(d) { return Object.prototype.toString.call(d) === '[object Date]' && !isNaN(d.getTime()); }
+function fmtDate_(d, withTime) { return isDate_(d) ? Utilities.formatDate(d, tz_(), withTime ? 'dd MMM yyyy, HH:mm' : 'dd MMM yyyy') : String(d || ''); }
+function parseDate_(s) {
+  const m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) throw new Error('Date must be a valid date.');
+  return Utilities.parseDate(s, tz_(), 'yyyy-MM-dd');
+}
+function yesNo_(x) {
+  if (x === true || String(x).toUpperCase() === 'TRUE') return 'Yes';
+  if (x === false || String(x).toUpperCase() === 'FALSE') return 'No';
+  return String(x || '');
+}
+function isEmail_(s) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s || '').trim()); }
+function esc_(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
+}
