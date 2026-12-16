@@ -57,6 +57,7 @@
     .act { border: 1px solid var(--line); background: #fff; color: var(--blue); border-radius: 6px; padding: 4px 8px; font-size: 12px; font-weight: 600; cursor: pointer; margin-top: 4px; white-space: nowrap; }
     .act.warn { color: var(--bad); border-color: #e6b0aa; }
     .act.del { color: #777; border-color: #ddd; font-weight: 500; }
+    .pill.Delegate { background: #e3ecf8; color: #1c4587; } .pill.Faculty { background: #fde9c8; color: #7a4b00; }
     .chips { display: flex; flex-wrap: wrap; gap: 6px; } .chips label { border: 1.5px solid var(--line); border-radius: 16px; padding: 7px 12px; font-size: 13.5px; cursor: pointer; }
     .chips input { display: none; } .chips label.on { background: #e3ecf8; border-color: var(--blue); font-weight: 600; }
     .course { border-top: 1px solid #eef1f5; padding: 10px 0; font-size: 13.5px; } .course:first-child { border-top: 0; }
@@ -195,6 +196,8 @@
         <h2>Add an ultrasound course or workshop</h2>
         <label class="f" for="k-name">Course / workshop name</label>
         <input type="text" id="k-name" placeholder="e.g. EMUGS POCUS Core Workshop">
+        <label class="f">I attended as</label>
+        <div class="seg"><label><input type="radio" name="k-role" value="Delegate">Delegate</label><label><input type="radio" name="k-role" value="Faculty">Faculty</label></div>
         <div class="row">
           <div><label class="f" for="k-org">Organiser</label><input type="text" id="k-org" placeholder="e.g. CMC Vellore EM, EMUGS"></div>
           <div><label class="f" for="k-loc">Location</label><input type="text" id="k-loc" placeholder="City / online"></div>

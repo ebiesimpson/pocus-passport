@@ -2,7 +2,7 @@
    Entries are written to IndexedDB first, then sent; anything that can't be sent waits in a queue and retries. */
 (function () {
   'use strict';
-  var VERSION = '1.2.0';
+  var VERSION = '1.3.0';
   var LS_CONN = 'pp.conn', LS_DATA = 'pp.data';
   var CONN = null, D = null, FILES = { l: [], a: [], k: [] }, syncing = false, deferredInstall = null;
 
@@ -178,9 +178,10 @@
         esc(x.outcome) + (/^https:\/\//.test(x.pdf) ? ' <a href="' + esc(x.pdf) + '" target="_blank" rel="noopener">PDF</a>' : '') + '</td></tr>';
     }).join('') : '<tr><td colspan="4"><i>No assessments yet</i></td></tr>';
     var cs = d.courses || [];
-    $('k-total').textContent = cs.length ? '(' + cs.length + ' course' + (cs.length === 1 ? '' : 's') + (d.courseHours ? ', ' + d.courseHours + ' h' : '') + ')' : '';
+    $('k-total').textContent = cs.length ? '(' + cs.length + ' course' + (cs.length === 1 ? '' : 's') + (d.courseHours ? ', ' + d.courseHours + ' h' : '') +
+      (d.facultyHours ? ', ' + d.facultyHours + ' h as faculty' : '') + ')' : '';
     $('k-list').innerHTML = cs.length ? cs.map(function (c) {
-      return '<div class="course"><b>' + esc(c.name) + '</b><div class="meta">' + esc([c.organiser, c.date, c.location, c.hours !== '' && c.hours != null ? c.hours + ' h' : ''].filter(Boolean).join(' · ')) + '</div>' +
+      return '<div class="course"><b>' + esc(c.name) + '</b> <span class="pill ' + (c.role === 'Faculty' ? 'Faculty' : 'Delegate') + '">' + esc(c.role || 'Delegate') + '</span><div class="meta">' + esc([c.organiser, c.date, c.location, c.hours !== '' && c.hours != null ? c.hours + ' h' : ''].filter(Boolean).join(' · ')) + '</div>' +
         (c.modules ? '<div class="meta">Modules: ' + esc(c.modules) + '</div>' : '') +
         (c.certs || []).filter(function (u) { return /^https:\/\//.test(u); }).map(function (u, i) { return '<a href="' + esc(u) + '" target="_blank" rel="noopener">Certificate' + ((c.certs.length > 1) ? ' ' + (i + 1) : '') + '</a> '; }).join('') +
         (c.row ? delBtn('course', c.row, c.id, '', c.name).replace('<br>', ' ') : '') + '</div>';
@@ -277,10 +278,11 @@
   function saveCourse() {
     var f = {
       name: $('k-name').value.trim(), organiser: $('k-org').value.trim(), location: $('k-loc').value.trim(),
-      start: $('k-start').value, end: $('k-end').value, hours: $('k-hours').value.trim(), notes: $('k-notes').value.trim(),
+      start: $('k-start').value, end: $('k-end').value, hours: $('k-hours').value.trim(), notes: $('k-notes').value.trim(), role: picked('k-role'),
       modules: [].map.call(document.querySelectorAll('#k-mods input:checked'), function (i) { return i.value; })
     };
     if (!f.name) return msg('k-msg', 'Add the course name.');
+    if (!f.role) return msg('k-msg', 'Choose whether you attended as a delegate or faculty.');
     if (!f.start) return msg('k-msg', 'Add the course date.');
     if (f.end && f.end < f.start) return msg('k-msg', 'The end date is before the start date.');
     if (f.hours && !/^\d+(\.\d+)?$/.test(f.hours)) return msg('k-msg', 'Hours should be a number, e.g. 8 or 7.5');

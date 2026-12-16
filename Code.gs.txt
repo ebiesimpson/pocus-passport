@@ -42,8 +42,9 @@ const A_STATUS = { AWAITING: 'Awaiting supervisor', SIGNED: 'Signed off', RETRAC
 
 // Courses tab (1-based columns)
 const COURSES_SHEET = 'Courses';
-const CCOL = { id: 1, addedOn: 2, name: 3, organiser: 4, start: 5, end: 6, location: 7, hours: 8, modules: 9, certs: 10, notes: 11 };
-const C_LAST = CCOL.notes;
+const CCOL = { id: 1, addedOn: 2, name: 3, organiser: 4, start: 5, end: 6, location: 7, hours: 8, modules: 9, certs: 10, notes: 11, role: 12 };
+const C_LAST = CCOL.role;
+const COURSE_ROLES = ['Delegate', 'Faculty'];
 const ASSESSMENTS = ['3 - Adequate', '2 - Technical Issues', '1 - False Neg', '0 - False Pos'];
 const SCAN_TYPES = ['AAA', 'eFAST', 'FELS', 'Lung', 'Needle Guidance', 'Other'];
 const MODULES = ['AAA', 'eFAST', 'FELS', 'Lung', 'Needle Guidance'];           // as on the Cover Page
@@ -100,7 +101,7 @@ function doPost(e) {
 }
 
 const APP_API_ = {
-  ping: function () { const s = getSettings_(); return { candidate: s.candidateName, hospital: s.hospital, version: 4 }; },
+  ping: function () { const s = getSettings_(); return { candidate: s.candidateName, hospital: s.hospital, version: 5 }; },
   portalData: function (key) { return portalData(key); },
   uploadClip: function (key, d) { return uploadClip(key, d); },
   saveScan: function (key, d) { return once_(d.clientId, function () { return saveScan(key, d); }); },
@@ -164,13 +165,15 @@ function portalData(key) {
     const end = x.v[CCOL.end - 1];
     return { row: x.row, id: x.v[CCOL.id - 1], name: x.v[CCOL.name - 1], organiser: x.v[CCOL.organiser - 1],
       date: fmtDate_(x.v[CCOL.start - 1], false) + (end !== '' ? ' to ' + fmtDate_(end, false) : ''), location: x.v[CCOL.location - 1],
-      hours: x.v[CCOL.hours - 1], modules: x.v[CCOL.modules - 1], certs: parseLinks_(x.v[CCOL.certs - 1]).map(function (c) { return c.url; }) };
+      hours: x.v[CCOL.hours - 1], modules: x.v[CCOL.modules - 1], certs: parseLinks_(x.v[CCOL.certs - 1]).map(function (c) { return c.url; }),
+      role: x.v[CCOL.role - 1] || 'Delegate' };
   });
   const courseHours = cv.reduce(function (t, x) { const h = Number(x.v[CCOL.hours - 1]); return t + (isNaN(h) ? 0 : h); }, 0);
+  const facultyHours = cv.reduce(function (t, x) { const h = Number(x.v[CCOL.hours - 1]); return t + (x.v[CCOL.role - 1] === 'Faculty' && !isNaN(h) ? h : 0); }, 0);
   return {
     candidate: s.candidateName, hospital: s.hospital, supName: s.supName, supEmail: s.supEmail,
     scanTypes: SCAN_TYPES, modules: MODULES, maxMb: MAX_UPLOAD_MB,
-    counts: counts, recentLog: recentLog, recentAssess: recentAssess, courses: courses, courseHours: courseHours
+    counts: counts, recentLog: recentLog, recentAssess: recentAssess, courses: courses, courseHours: courseHours, facultyHours: facultyHours
   };
 }
 
@@ -723,6 +726,8 @@ function addCourse_(d) {
     if (isNaN(hours) || hours < 0 || hours > 500) throw new Error('Hours must be a number between 0 and 500.');
   }
   const mods = (d.modules || []).map(String).filter(function (m) { return m.trim(); }).join(', ');
+  if (d.role && COURSE_ROLES.indexOf(d.role) < 0) throw new Error('Choose delegate or faculty.');
+  const role = d.role || 'Delegate';
   const sh = sheet_(COURSES_SHEET);
   const lock = LockService.getScriptLock(); const owned = lock.hasLock(); if (!owned) lock.waitLock(20000);
   let row, id;
@@ -734,7 +739,7 @@ function addCourse_(d) {
     vals[CCOL.organiser - 1] = String(d.organiser || '').trim(); vals[CCOL.start - 1] = parseDate_(d.start);
     vals[CCOL.end - 1] = d.end ? parseDate_(d.end) : ''; vals[CCOL.location - 1] = String(d.location || '').trim();
     vals[CCOL.hours - 1] = hours; vals[CCOL.modules - 1] = mods; vals[CCOL.certs - 1] = (d.clips || []).join('\n');
-    vals[CCOL.notes - 1] = String(d.notes || '').trim();
+    vals[CCOL.notes - 1] = String(d.notes || '').trim(); vals[CCOL.role - 1] = role;
     for (let i = 0; i < C_LAST; i++) if (vals[i] === undefined) vals[i] = '';
     sh.getRange(row, 1, 1, C_LAST).setValues([vals]);
     SpreadsheetApp.flush();
@@ -794,16 +799,29 @@ function schema_() {
     c.getRange(1, 1, 1, C_LAST).merge().setValue('ULTRASOUND COURSES & WORKSHOPS ATTENDED')
       .setFontFamily('Arial').setFontSize(12).setFontWeight('bold').setFontColor('#ffffff').setBackground('#073763');
     c.getRange(2, 1, 1, C_LAST).setValues([['Course ID', 'Added On', 'Course / Workshop Name', 'Organiser', 'Start Date', 'End Date', 'Location',
-      'Hours (CME)', 'Modules Covered', 'Certificate (Drive link)', 'Notes']])
+      'Hours (CME)', 'Modules Covered', 'Certificate (Drive link)', 'Notes', 'Role']])
       .setFontFamily('Arial').setFontWeight('bold').setFontColor('#ffffff').setBackground('#1c4587').setWrap(true)
       .setVerticalAlignment('middle').setHorizontalAlignment('center');
-    [12, 15, 34, 24, 13, 13, 20, 10, 26, 34, 30].forEach(function (w, i) { c.setColumnWidth(i + 1, w * 7); });
+    [12, 15, 34, 24, 13, 13, 20, 10, 26, 34, 30, 12].forEach(function (w, i) { c.setColumnWidth(i + 1, w * 7); });
     c.setFrozenRows(2);
     c.getRange(3, CCOL.addedOn, 500, 1).setNumberFormat('dd-mmm-yyyy hh:mm');
     c.getRange(3, CCOL.start, 500, 2).setNumberFormat('dd-mmm-yyyy');
     c.getRange(3, 1, 500, C_LAST).setFontFamily('Arial').setFontSize(10).setVerticalAlignment('top');
     c.getRange(3, CCOL.certs, 500, 1).setWrap(true);
     c.setTabColor('#70ad47');
+  } else {                                                   // v1.3: add the Role column to an existing Courses tab
+    const c = ss.getSheetByName(COURSES_SHEET);
+    if (c.getMaxColumns() < C_LAST) c.insertColumnsAfter(c.getMaxColumns(), C_LAST - c.getMaxColumns());
+    if (String(c.getRange(2, CCOL.role).getValue()) !== 'Role') {
+      c.getRange(2, CCOL.role).setValue('Role').setFontFamily('Arial').setFontWeight('bold').setFontColor('#ffffff').setBackground('#1c4587')
+        .setVerticalAlignment('middle').setHorizontalAlignment('center');
+      c.setColumnWidth(CCOL.role, 84);
+      const n = c.getLastRow() - FIRST_ROW + 1;
+      if (n > 0) {
+        const ids = c.getRange(FIRST_ROW, CCOL.id, n, 1).getValues();
+        c.getRange(FIRST_ROW, CCOL.role, n, 1).setValues(ids.map(function (r) { return [r[0] !== '' ? 'Delegate' : '']; }));
+      }
+    }
   }
 }
 
