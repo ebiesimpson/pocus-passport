@@ -57,6 +57,7 @@
     .act { border: 1px solid var(--line); background: #fff; color: var(--blue); border-radius: 6px; padding: 4px 8px; font-size: 12px; font-weight: 600; cursor: pointer; margin-top: 4px; white-space: nowrap; }
     .act.warn { color: var(--bad); border-color: #e6b0aa; }
     .act.del { color: #777; border-color: #ddd; font-weight: 500; }
+    button.go.alt { background: #fff; color: var(--blue); border: 1.5px solid var(--blue); } a.dl { font-weight: 600; word-break: break-all; }
     .pill.Delegate { background: #e3ecf8; color: #1c4587; } .pill.Faculty { background: #fde9c8; color: #7a4b00; }
     .chips { display: flex; flex-wrap: wrap; gap: 6px; } .chips label { border: 1.5px solid var(--line); border-radius: 16px; padding: 7px 12px; font-size: 13.5px; cursor: pointer; }
     .chips input { display: none; } .chips label.on { background: #e3ecf8; border-color: var(--blue); font-weight: 600; }
@@ -238,6 +239,18 @@
       </div>
       <div class="card"><h2>Recent logbook entries</h2><table><thead><tr><th>Date</th><th>Scan</th><th>Status</th><th>Rating / UCAT</th></tr></thead><tbody id="m-log"></tbody></table></div>
       <div class="card"><h2>Assessments</h2><table><thead><tr><th>Date</th><th>Assessment</th><th>Status</th><th>Outcome</th></tr></thead><tbody id="m-assess"></tbody></table></div>
+      <div class="card">
+        <h2>Export passport</h2>
+        <p class="hint">One file for ACEM, a credentialing committee or your records. Patient identifiers (MRN, date of birth) are never included.</p>
+        <label class="chk"><input type="checkbox" id="x-forms" checked> <span>PDF: include the signed competency and assessment forms</span></label>
+        <label class="chk"><input type="checkbox" id="x-certs" checked> <span>PDF: include course certificates</span></label>
+        <div class="row">
+          <div><button class="go" id="x-pdf">PDF</button></div>
+          <div><button class="go alt" id="x-xlsx">Excel (.xlsx)</button></div>
+        </div>
+        <div class="msg" id="x-msg"></div>
+        <div id="x-file" style="margin-top:10px"></div>
+      </div>
     </section>
 
     <!-- MORE -->

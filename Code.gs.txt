@@ -101,7 +101,7 @@ function doPost(e) {
 }
 
 const APP_API_ = {
-  ping: function () { const s = getSettings_(); return { candidate: s.candidateName, hospital: s.hospital, version: 5 }; },
+  ping: function () { const s = getSettings_(); return { candidate: s.candidateName, hospital: s.hospital, version: 6 }; },
   portalData: function (key) { return portalData(key); },
   uploadClip: function (key, d) { return uploadClip(key, d); },
   saveScan: function (key, d) { return once_(d.clientId, function () { return saveScan(key, d); }); },
@@ -109,6 +109,7 @@ const APP_API_ = {
   addCourse: function (key, d) { return once_(d.clientId, function () { return addCourse_(d); }); },
   retract: function (key, d) { return retract_(d); },
   deleteEntry: function (key, d) { return deleteEntry_(d); },
+  exportData: function (key, d) { return exportData_(key, d); },
   sendEntry: function (key, d) {
     const out = sendRows_([Number(d.row)], false);
     if (!out.sent.length) throw new Error(out.skipped.join(' ') || 'Not sent.');
@@ -693,6 +694,115 @@ function appFile_(url) {
     }
   } catch (err) { /* not accessible */ }
   return null;
+}
+
+/**
+ * Everything needed to export the passport, without patient identifiers (MRN, DOB), tokens or internal data.
+ * d = { format: 'xlsx' | 'pdf', forms: bool, certs: bool }. For 'pdf' this also returns the summary report as a PDF and
+ * the signed forms / certificates (base64) so the app can merge them into one file.
+ */
+function exportData_(key, d) {
+  d = d || {};
+  const p = portalData(key);
+  const yn = function (x) { return x === true ? 'Yes' : x === false ? 'No' : String(x || ''); };
+  const links = function (c) { return parseLinks_(c).map(function (l) { return l.url; }); };
+  const log = dataRows_(logSheet_(), LAST_COL)
+    .filter(function (x) { return x.v[COL.date - 1] !== '' && x.v[COL.scanType - 1] !== ''; })
+    .map(function (x) {
+      const v = x.v;
+      return {
+        date: fmtDate_(v[COL.date - 1], false), scan: String(v[COL.scanType - 1]), other: String(v[COL.otherType - 1] || ''),
+        context: String(v[COL.context - 1] || ''), indicated: yn(v[COL.indicated - 1]), positive: yn(v[COL.positive - 1]),
+        interp: String(v[COL.interp - 1] || ''), gold: String(v[COL.gold - 1] || ''), learning: String(v[COL.learning - 1] || ''),
+        rating: String(v[COL.assessment - 1] || ''), comments: String(v[COL.comments - 1] || ''),
+        supervisor: String(v[COL.supName - 1] || ''), initials: String(v[COL.supInitials - 1] || ''),
+        status: String(v[COL.status - 1] || STATUS.NOT_SENT), sentOn: fmtDate_(v[COL.sentOn - 1], true),
+        reviewedOn: fmtDate_(v[COL.reviewedOn - 1], true), signedBy: String(v[COL.signedBy - 1] || ''),
+        entrust: String(v[COL.ucatEntrust - 1] || ''), ucat: String(v[COL.ucatSummary - 1] || ''),
+        pdf: links(v[COL.ucatPdf - 1])[0] || '', clips: links(v[COL.clips - 1])
+      };
+    });
+  const assess = dataRows_(sheet_(ASSESS_SHEET), A_LAST)
+    .filter(function (x) { return x.v[ACOL.id - 1] !== ''; })
+    .map(function (x) {
+      const v = x.v;
+      return {
+        id: String(v[ACOL.id - 1]), date: fmtDate_(v[ACOL.date - 1], false), module: String(v[ACOL.module - 1] || ''),
+        form: String(v[ACOL.form - 1] || ''), type: String(v[ACOL.type - 1] || ''), hospital: String(v[ACOL.hospital - 1] || ''),
+        procedure: String(v[ACOL.procedure - 1] || ''), supervisor: String(v[ACOL.supName - 1] || ''), qual: String(v[ACOL.supQual - 1] || ''),
+        status: String(v[ACOL.status - 1] || ''), outcome: String(v[ACOL.outcome - 1] || ''), entrust: String(v[ACOL.entrustment - 1] || ''),
+        summary: String(v[ACOL.summary - 1] || ''), comments: String(v[ACOL.comments - 1] || ''),
+        reviewedOn: fmtDate_(v[ACOL.reviewedOn - 1], true), signedBy: String(v[ACOL.signedBy - 1] || ''),
+        pdf: links(v[ACOL.pdf - 1])[0] || '', clips: links(v[ACOL.clips - 1])
+      };
+    });
+  const out = {
+    candidate: p.candidate, hospital: p.hospital, generated: fmtDate_(new Date(), true),
+    counts: p.counts, courses: p.courses.slice().reverse(), courseHours: p.courseHours, facultyHours: p.facultyHours,
+    log: log, assess: assess
+  };
+  if (d.format !== 'pdf') return out;
+
+  const report = Utilities.newBlob(passportHtml_(out), 'text/html', 'passport.html').getAs('application/pdf');
+  out.summaryPdf = Utilities.base64Encode(report.getBytes());
+  out.attachments = [];
+  const add = function (url, title) {
+    const f = appFile_(url);
+    if (!f) { out.attachments.push({ title: title, missing: true }); return; }
+    const b = f.getBlob();
+    out.attachments.push({ title: title, mime: b.getContentType(), b64: Utilities.base64Encode(b.getBytes()) });
+  };
+  if (d.forms !== false) {
+    log.forEach(function (e) { if (e.status === STATUS.APPROVED && e.pdf) add(e.pdf, 'Logbook competency form: ' + e.scan + ', ' + e.date); });
+    assess.forEach(function (a) { if (a.status === A_STATUS.SIGNED && a.pdf) add(a.pdf, 'Assessment ' + a.id + ': ' + a.module + ', ' + a.type); });
+  }
+  if (d.certs !== false) {
+    out.courses.forEach(function (c) { (c.certs || []).forEach(function (u, i) { add(u, 'Certificate: ' + c.name + (c.certs.length > 1 ? ' (' + (i + 1) + ')' : '')); }); });
+  }
+  return out;
+}
+
+/** The summary report (cover, progress, logbook, assessments, courses) as HTML for PDF conversion. */
+function passportHtml_(o) {
+  const td = function (x) { return '<td>' + esc_(x) + '</td>'; };
+  const cut = function (s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+  const signed = o.log.filter(function (e) { return e.status === STATUS.APPROVED; }).length;
+  let h = '<html><head><meta charset="utf-8"><style>' +
+    '@page{size:A4;margin:14mm 12mm}body{font-family:Arial,sans-serif;font-size:9pt;color:#222}' +
+    'h1{color:#073763;font-size:18pt;margin:0 0 4px}h2{color:#1c4587;font-size:12pt;margin:18px 0 6px;border-bottom:1.5px solid #1c4587;padding-bottom:3px}' +
+    '.sub{color:#555;font-size:10pt;margin:0 0 2px}table{border-collapse:collapse;width:100%;margin-top:4px}' +
+    'th{background:#1c4587;color:#fff;font-weight:bold;text-align:left;padding:4px 5px;font-size:8.5pt}' +
+    'td{border-bottom:1px solid #dde3ec;padding:4px 5px;vertical-align:top;font-size:8.5pt}td:first-child{white-space:nowrap}.n{text-align:right}' +
+    '.note{background:#f4f6f9;border-left:3px solid #1c4587;padding:6px 9px;color:#444;font-size:8.5pt;margin-top:10px}' +
+    '.k{display:inline-block;margin-right:22px}.k b{font-size:14pt;color:#073763;display:block}</style></head><body>';
+  h += '<h1>POCUS Passport</h1><p class="sub"><b>' + esc_(o.candidate) + '</b>' + (o.hospital ? ' &middot; ' + esc_(o.hospital) : '') + '</p>' +
+    '<p class="sub">Generated ' + esc_(o.generated) + '</p>';
+  h += '<p style="margin-top:12px"><span class="k"><b>' + o.log.length + '</b>scans logged</span><span class="k"><b>' + signed + '</b>signed off</span>' +
+    '<span class="k"><b>' + o.assess.filter(function (a) { return a.status === A_STATUS.SIGNED; }).length + '</b>signed assessments</span>' +
+    '<span class="k"><b>' + o.courses.length + '</b>courses (' + (o.courseHours || 0) + ' h)</span></p>';
+  h += '<div class="note">Generated from the candidate\'s electronic POCUS Passport logbook (ACEM / EMUGS forms). Each supervisor sign-off was made through a ' +
+    'one-time link sent to the supervisor\'s email; "Signed by" records the verified address. Patient identifiers (MRN, date of birth) are not included. ' +
+    'Signed forms follow this summary.</div>';
+  h += '<h2>Progress by module</h2><table><tr><th>Module</th><th class="n">Logged</th><th class="n">Signed off</th><th class="n">Adequate</th>' +
+    '<th class="n">Formative (signed)</th><th class="n">Summative passed</th></tr>' +
+    o.counts.map(function (c) { return '<tr>' + td(c.module) + '<td class="n">' + c.logged + '</td><td class="n">' + c.approved + '</td><td class="n">' + c.adequate +
+      '</td><td class="n">' + c.formative + '</td><td class="n">' + c.summative + '</td></tr>'; }).join('') + '</table>';
+  h += '<h2>Logbook (' + o.log.length + ')</h2>' + (o.log.length ? '<table><tr><th>Date</th><th>Scan</th><th>Ind. / Pos.</th><th>Interpretation</th>' +
+    '<th>Quality</th><th>UCAT entrustment</th><th>Supervisor</th><th>Status</th></tr>' + o.log.map(function (e) {
+      return '<tr>' + td(e.date) + td(e.scan + (e.other ? ' (' + e.other + ')' : '')) + td(e.indicated + (e.positive ? ' / ' + e.positive : '')) + td(cut(e.interp, 110)) +
+        td(e.rating) + td(e.entrust) + td(e.supervisor) + td(e.status) + '</tr>';
+    }).join('') + '</table>' : '<p>No entries.</p>');
+  h += '<h2>Formative and summative assessments (' + o.assess.length + ')</h2>' + (o.assess.length ? '<table><tr><th>ID</th><th>Date</th><th>Module / form</th>' +
+    '<th>Type</th><th>Outcome</th><th>Entrustment</th><th>Assessor</th><th>Status</th></tr>' + o.assess.map(function (a) {
+      return '<tr>' + td(a.id) + td(a.date) + td(a.module + (a.form === 'UCAT' ? ' (UCAT)' : '')) + td(a.type) + td(a.outcome) + td(a.entrust) +
+        td(a.supervisor + (a.qual ? ', ' + a.qual : '')) + td(a.status) + '</tr>';
+    }).join('') + '</table>' : '<p>No assessments.</p>');
+  h += '<h2>Courses and workshops (' + o.courses.length + (o.courseHours ? ', ' + o.courseHours + ' h' : '') +
+    (o.facultyHours ? ', ' + o.facultyHours + ' h as faculty' : '') + ')</h2>' + (o.courses.length ? '<table><tr><th>Date</th><th>Course</th><th>Role</th>' +
+    '<th>Organiser</th><th>Location</th><th class="n">Hours</th><th>Modules</th></tr>' + o.courses.map(function (c) {
+      return '<tr>' + td(c.date) + td(c.name) + td(c.role) + td(c.organiser) + td(c.location) + '<td class="n">' + esc_(c.hours) + '</td>' + td(c.modules) + '</tr>';
+    }).join('') + '</table>' : '<p>No courses.</p>');
+  return h + '</body></html>';
 }
 
 function retractSelectedLog() { retractSelected_(LOG_SHEET, 'log'); }

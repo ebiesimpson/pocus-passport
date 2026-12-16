@@ -2,7 +2,7 @@
    Entries are written to IndexedDB first, then sent; anything that can't be sent waits in a queue and retries. */
 (function () {
   'use strict';
-  var VERSION = '1.3.0';
+  var VERSION = '1.4.0';
   var LS_CONN = 'pp.conn', LS_DATA = 'pp.data';
   var CONN = null, D = null, FILES = { l: [], a: [], k: [] }, syncing = false, deferredInstall = null;
 
@@ -333,6 +333,130 @@
       .catch(function (e) { alert(e && e.message ? e.message : 'Could not reach the server. Try again.'); btn.disabled = false; btn.textContent = act === 'send' ? 'Send for sign-off' : act.indexOf('del-') === 0 ? 'Delete' : 'Retract'; });
   }
 
+  /* ---------------------------------------------------------------- export (Excel / PDF) */
+  var LIBS = {
+    xlsx: { src: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js', name: 'XLSX' },
+    pdf: { src: 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js', name: 'PDFLib' }
+  };
+  function loadLib(k) {
+    var L = LIBS[k];
+    if (window[L.name]) return Promise.resolve(window[L.name]);
+    if (L.p) return L.p;
+    L.p = new Promise(function (ok, fail) {
+      var s = document.createElement('script'); s.src = L.src; s.async = true;
+      s.onload = function () { window[L.name] ? ok(window[L.name]) : fail(new Error('Could not load the export tool.')); };
+      s.onerror = function () { L.p = null; fail(new Error('Could not load the export tool. Check your connection and try again.')); };
+      document.head.appendChild(s);
+    });
+    return L.p;
+  }
+  function b64bytes(b64) { var s = atob(b64), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
+  function fileName(d, ext) {
+    var who = String(d.candidate || 'Candidate').replace(/[^A-Za-z0-9 ._-]+/g, '').trim() || 'Candidate';
+    return 'POCUS Passport - ' + who + ' - ' + new Date().toISOString().slice(0, 10) + '.' + ext;
+  }
+
+  function buildXlsx(d) {
+    var X = window.XLSX, wb = X.utils.book_new();
+    function sheet(rows, widths, linkCols) {
+      var ws = X.utils.aoa_to_sheet(rows);
+      ws['!cols'] = widths.map(function (w) { return { wch: w }; });
+      (linkCols || []).forEach(function (c) {
+        for (var r = 1; r < rows.length; r++) {
+          var v = rows[r][c]; if (!/^https:\/\//.test(v || '')) continue;
+          var ref = X.utils.encode_cell({ r: r, c: c }); ws[ref].l = { Target: String(v).split('\n')[0] };
+        }
+      });
+      return ws;
+    }
+    var sum = [['POCUS Passport'], [d.candidate], [d.hospital], ['Generated', d.generated], [],
+      ['Module', 'Logged', 'Signed off', 'Adequate', 'Formative (signed)', 'Summative passed']]
+      .concat(d.counts.map(function (c) { return [c.module, c.logged, c.approved, c.adequate, c.formative, c.summative]; }))
+      .concat([[], ['Scans logged', d.log.length], ['Signed assessments', d.assess.filter(function (a) { return a.status === 'Signed off'; }).length],
+        ['Courses', d.courses.length], ['Course hours', d.courseHours || 0], ['Hours as faculty', d.facultyHours || 0], [],
+        ['Patient identifiers (MRN, date of birth) are not included in this export.']]);
+    X.utils.book_append_sheet(wb, sheet(sum, [26, 10, 11, 10, 18, 17]), 'Summary');
+    var lh = ['Date', 'Scan type', 'Other scan type', 'Clinical context', 'Indicated', 'Positive / successful', 'My interpretation', 'Gold standard result',
+      'Learning points', 'Qualitative assessment', 'Supervisor comments', 'Supervisor', 'Initials', 'Status', 'Sent', 'Reviewed', 'Signed by (verified email)',
+      'UCAT entrustment', 'UCAT domain ratings', 'Signed UCAT form', 'Clips'];
+    X.utils.book_append_sheet(wb, sheet([lh].concat(d.log.map(function (e) {
+      return [e.date, e.scan, e.other, e.context, e.indicated, e.positive, e.interp, e.gold, e.learning, e.rating, e.comments, e.supervisor, e.initials,
+        e.status, e.sentOn, e.reviewedOn, e.signedBy, e.entrust, e.ucat, e.pdf, e.clips.join('\n')];
+    })), [12, 14, 14, 26, 9, 10, 34, 22, 26, 22, 30, 22, 8, 16, 17, 17, 30, 26, 40, 30, 30], [19, 20]), 'Logbook');
+    var ah = ['ID', 'Date', 'Module', 'Form', 'Type', 'Hospital', 'Procedure', 'Assessor', 'Qualifications', 'Status', 'Outcome', 'Entrustment',
+      'Domain ratings', 'Assessor comments', 'Reviewed', 'Signed by (verified email)', 'Signed form', 'Clips'];
+    X.utils.book_append_sheet(wb, sheet([ah].concat(d.assess.map(function (a) {
+      return [a.id, a.date, a.module, a.form, a.type, a.hospital, a.procedure, a.supervisor, a.qual, a.status, a.outcome, a.entrust, a.summary, a.comments,
+        a.reviewedOn, a.signedBy, a.pdf, a.clips.join('\n')];
+    })), [14, 12, 14, 10, 11, 18, 20, 22, 16, 12, 22, 26, 40, 30, 17, 30, 30, 30], [16, 17]), 'Assessments');
+    var ch = ['Date', 'Course / workshop', 'Role', 'Organiser', 'Location', 'Hours', 'Modules', 'Certificate'];
+    X.utils.book_append_sheet(wb, sheet([ch].concat(d.courses.map(function (c) {
+      return [c.date, c.name, c.role, c.organiser, c.location, c.hours, c.modules, (c.certs || []).join('\n')];
+    })), [26, 34, 10, 24, 18, 7, 26, 40], [7]), 'Courses');
+    var out = X.write(wb, { bookType: 'xlsx', type: 'array' });
+    return { blob: new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), note: '' };
+  }
+
+  function buildPdf(d) {
+    var P = window.PDFLib, doc, font, skipped = [];
+    return P.PDFDocument.create().then(function (x) { doc = x; return doc.embedFont(P.StandardFonts.Helvetica); })
+      .then(function (f) { font = f; return append(d.summaryPdf); })
+      .then(function () {
+        return d.attachments.reduce(function (chain, a) {
+          return chain.then(function () {
+            if (a.missing || !a.b64) { skipped.push(a.title); return; }
+            if (a.mime === 'application/pdf') return append(a.b64).catch(function () { skipped.push(a.title); });
+            if (a.mime === 'image/jpeg' || a.mime === 'image/png') return image(a).catch(function () { skipped.push(a.title); });
+            skipped.push(a.title + ' (' + a.mime + ')');
+          });
+        }, Promise.resolve());
+      })
+      .then(function () { doc.setTitle('POCUS Passport - ' + d.candidate); doc.setAuthor(d.candidate); return doc.save(); })
+      .then(function (bytes) {
+        return { blob: new Blob([bytes], { type: 'application/pdf' }), note: skipped.length ? skipped.length + ' item(s) could not be added: ' + skipped.join('; ') : '' };
+      });
+    function append(b64) {
+      return P.PDFDocument.load(b64bytes(b64), { ignoreEncryption: true }).then(function (src) {
+        return doc.copyPages(src, src.getPageIndices()).then(function (pages) { pages.forEach(function (p) { doc.addPage(p); }); });
+      });
+    }
+    function image(a) {
+      var bytes = b64bytes(a.b64);
+      return (a.mime === 'image/png' ? doc.embedPng(bytes) : doc.embedJpg(bytes)).then(function (img) {
+        var W = 595.28, H = 841.89, m = 36, top = 30;
+        var page = doc.addPage([W, H]);
+        page.drawText(a.title.slice(0, 95), { x: m, y: H - m - 10, size: 11, font: font, color: P.rgb(0.11, 0.27, 0.53) });
+        var s = Math.min((W - 2 * m) / img.width, (H - 2 * m - top) / img.height, 1);
+        page.drawImage(img, { x: (W - img.width * s) / 2, y: H - m - top - img.height * s, width: img.width * s, height: img.height * s });
+      });
+    }
+  }
+
+  function exportPassport(fmt, btn) {
+    if (!navigator.onLine) { msg('x-msg', 'You are offline. Connect to the internet to export.'); return; }
+    var idle = btn.textContent; btn.disabled = true; btn.textContent = 'Preparing...';
+    msg('x-msg', fmt === 'pdf' ? 'Collecting your entries and signed forms. This can take up to a minute.' : 'Collecting your entries...', 'info');
+    $('x-file').innerHTML = '';
+    var req = { format: fmt, forms: $('x-forms').checked, certs: $('x-certs').checked };
+    Promise.all([api('exportData', req), loadLib(fmt === 'pdf' ? 'pdf' : 'xlsx')])
+      .then(function (r) { var d = r[0]; return Promise.resolve(fmt === 'pdf' ? buildPdf(d) : buildXlsx(d)).then(function (o) { o.name = fileName(d, fmt); return o; }); })
+      .then(function (o) {
+        var url = URL.createObjectURL(o.blob);
+        var a = document.createElement('a'); a.href = url; a.download = o.name; a.textContent = 'Download ' + o.name; a.className = 'dl';
+        $('x-file').appendChild(a);
+        var file = window.File ? new File([o.blob], o.name, { type: o.blob.type }) : null;
+        if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+          var sh = document.createElement('button'); sh.className = 'act'; sh.textContent = 'Share / save to Files'; sh.style.marginLeft = '8px';
+          sh.onclick = function () { navigator.share({ files: [file], title: o.name }).catch(function () {}); };
+          $('x-file').appendChild(sh);
+        }
+        a.click();
+        msg('x-msg', 'Ready: ' + o.name + ' (' + Math.max(1, Math.round(o.blob.size / 1024)) + ' KB).' + (o.note ? '\n' + o.note : ''), o.note ? 'info' : 'ok');
+      })
+      .catch(function (e) { msg('x-msg', e && e.message ? e.message : 'Export failed. Try again.'); })
+      .then(function () { btn.disabled = false; btn.textContent = idle; });
+  }
+
   /* ---------------------------------------------------------------- connect */
   function connect(link) {
     var c = parsePortalLink(link);
@@ -395,6 +519,8 @@
     $('l-go').onclick = saveScan;
     $('a-go').onclick = requestAssessment;
     $('k-go').onclick = saveCourse;
+    $('x-pdf').onclick = function () { exportPassport('pdf', this); };
+    $('x-xlsx').onclick = function () { exportPassport('xlsx', this); };
     $('k-start').value = today();
     $('q-sync').onclick = function () { syncQueue(); };
     $('badge').onclick = function () { document.querySelector('nav.tabs button[data-tab=more]').click(); };
