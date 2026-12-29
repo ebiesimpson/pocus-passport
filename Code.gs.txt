@@ -101,7 +101,7 @@ function doPost(e) {
 }
 
 const APP_API_ = {
-  ping: function () { const s = getSettings_(); return { candidate: s.candidateName, hospital: s.hospital, version: 8 }; },
+  ping: function () { const s = getSettings_(); return { candidate: s.candidateName, hospital: s.hospital, version: 9 }; },
   portalData: function (key) { return portalData(key); },
   uploadClip: function (key, d) { return uploadClip(key, d); },
   saveScan: function (key, d) { return once_(d.clientId, function () { return saveScan(key, d); }); },
@@ -111,6 +111,7 @@ const APP_API_ = {
   deleteEntry: function (key, d) { return deleteEntry_(d); },
   exportData: function (key, d) { return exportData_(key, d); },
   viewEntry: function (key, d) { return viewEntry_(d); },
+  updateScan: function (key, d) { return once_(d.clientId, function () { return updateScan_(d); }); },
   sendEntry: function (key, d) {
     const out = sendRows_([Number(d.row)], false);
     if (!out.sent.length) throw new Error(out.skipped.join(' ') || 'Not sent.');
@@ -306,20 +307,62 @@ function pickLog_(row, check, s) {
   return {
     clips: e.clips.map(function (c) { return c.url; }),
     entry: { date: e.date, scanType: e.scanType, context: cut(e.context), indicated: e.indicated, positive: e.positive,
-      interp: cut(e.interp), gold: cut(e.gold), learning: cut(e.learning) }
+      interp: cut(e.interp), gold: cut(e.gold), learning: cut(e.learning) },
+    edit: {                                                  // raw values for the app's edit form (still no MRN / DOB)
+      date: isDate_(v[COL.date - 1]) ? Utilities.formatDate(v[COL.date - 1], tz_(), 'yyyy-MM-dd') : '', scanType: String(v[COL.scanType - 1]),
+      otherType: String(v[COL.otherType - 1] || ''), context: e.context, interp: e.interp, gold: e.gold, learning: e.learning,
+      supName: String(v[COL.supName - 1] || ''), supEmail: String(v[COL.supEmail - 1] || ''), status: String(v[COL.status - 1] || STATUS.NOT_SENT)
+    }
   };
 }
 
 /** Full text of a logbook entry as an assessor sees it. d = { row, check } (logbook) or { assessRow, id } (copy sent with an assessment). */
 function viewEntry_(d) {
   d = d || {};
-  if (!d.assessRow) { const p = pickLog_(d.row, d.check, getSettings_()); return { entry: p.entry, clips: p.clips }; }
+  if (!d.assessRow) { const p = pickLog_(d.row, d.check, getSettings_()); return { entry: p.entry, clips: p.clips, edit: p.edit }; }
   const sh = sheet_(ASSESS_SHEET), row = Number(d.assessRow);
   const v = row >= FIRST_ROW && row <= sh.getLastRow() ? sh.getRange(row, 1, 1, A_LAST).getValues()[0] : null;
   if (!v || !d.id || String(v[ACOL.id - 1]) !== String(d.id)) throw new Error('This assessment has moved in your sheet. Refresh and try again.');
   const e = logSnapshot_(v);
   if (!e) throw new Error('No logbook entry was sent with this assessment.');
   return { entry: e, clips: parseLinks_(v[ACOL.clips - 1]).map(function (c) { return c.url; }) };
+}
+
+/**
+ * Save changes to a logbook entry. d = { row, check, keep: [clip links to keep], clips: [new links], ...form fields, send }.
+ * Entries with the supervisor must be retracted first, and signed entries cannot be changed, so nobody signs text they did not see.
+ * MRN and DOB are left as they are. Clips taken off the entry stay in Drive.
+ */
+function updateScan_(d) {
+  d = d || {};
+  if (!d.date) throw new Error('Date is required.');
+  if (SCAN_TYPES.indexOf(d.scanType) < 0) throw new Error('Choose a scan type.');
+  if (!String(d.interp || '').trim()) throw new Error('"My interpretation" is required.');
+  const s = getSettings_();
+  if (d.send && !isEmail_(d.supEmail || s.supEmail)) throw new Error('Add a supervisor email to send for sign-off.');
+  const date = parseDate_(d.date), row = Number(d.row);
+  const lock = LockService.getScriptLock(); const owned = lock.hasLock(); if (!owned) lock.waitLock(20000);
+  try {
+    const cur = pickLog_(row, d.check, s);
+    if (cur.edit.status === STATUS.APPROVED) throw new Error('This entry is already signed off, so it cannot be edited.');
+    if (cur.edit.status === STATUS.AWAITING) throw new Error('This entry is with your supervisor. Retract it first, then edit it.');
+    const keep = d.keep || [];
+    const clips = cur.clips.filter(function (u) { return keep.indexOf(u) >= 0; }).concat(d.clips || []);
+    const sh = logSheet_();
+    const put = function (c, x) { sh.getRange(row, c).setValue(x); };
+    const txt = function (x) { return String(x || '').trim(); };
+    put(COL.date, date); put(COL.context, txt(d.context)); put(COL.scanType, d.scanType);
+    put(COL.indicated, d.indicated === true); put(COL.positive, d.positive === 'Yes' || d.positive === 'No' ? d.positive : '');
+    put(COL.otherType, txt(d.otherType)); put(COL.interp, txt(d.interp)); put(COL.gold, txt(d.gold)); put(COL.learning, txt(d.learning));
+    put(COL.clips, clips.join('\n')); put(COL.supName, txt(d.supName)); put(COL.supEmail, txt(d.supEmail));
+    SpreadsheetApp.flush();
+  } finally { if (!owned) lock.releaseLock(); }
+  let sent = null;
+  if (d.send) {
+    const out = sendRows_([row], false);
+    sent = out.sent.length ? out.sent[0] : ('Not sent: ' + out.skipped.join(' '));
+  }
+  return { row: row, sent: sent };
 }
 
 function logSnapshot_(v) {

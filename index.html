@@ -114,7 +114,8 @@
     <!-- LOG -->
     <section id="t-log">
       <div class="card">
-        <h2>Log a scan</h2>
+        <h2 id="l-title">Log a scan</h2>
+        <div class="warn hide" id="l-editbar"><span id="l-editinfo"></span><br><button type="button" class="act" id="l-cancel">Cancel editing</button></div>
         <div class="row">
           <div><label class="f" for="l-date">Date</label><input type="date" id="l-date"></div>
           <div><label class="f" for="l-type">Scan type</label><select id="l-type"></select></div>
@@ -133,7 +134,7 @@
         <input type="text" id="l-gold" placeholder="e.g. CXR / CT / formal echo">
         <label class="f" for="l-learn">Learning points</label>
         <textarea id="l-learn"></textarea>
-        <details><summary>Patient identifiers (optional)</summary>
+        <details id="l-ids"><summary>Patient identifiers (optional)</summary>
           <p class="hint">Saved only in your Google Sheet for audit. Never emailed or shown to the supervisor.</p>
           <div class="row"><div><label class="f" for="l-mrn">MRN</label><input type="text" id="l-mrn"></div>
           <div><label class="f" for="l-dob">DOB</label><input type="text" id="l-dob" placeholder="dd/mm/yyyy"></div></div>
@@ -146,6 +147,7 @@
           <label><input type="file" accept="image/*" capture="environment" data-add="l">&#128247; Photo</label>
           <label><input type="file" accept="video/*,image/*" multiple data-add="l">&#128193; Choose</label>
         </div>
+        <div class="flist" id="l-old"></div>
         <div class="flist" id="l-flist"></div>
         <div class="warn">Filming the scanner screen also films the patient name and MRN in its header. Frame below the header bar, or export de-identified clips from the machine.</div>
         <label class="chk"><input type="checkbox" id="l-deid"> <span>I confirm these files are de-identified.</span></label>
@@ -171,6 +173,7 @@
           <select id="a-log"></select>
           <div class="warn hide" id="a-loginfo" style="background:#eef3fa;border-color:var(--blue);color:#222"></div>
           <button type="button" class="act hide" id="a-logview" data-act="view-log">View full entry</button>
+          <button type="button" class="act hide" id="a-logedit" data-act="edit-picked">Edit entry</button>
         </div>
         <label class="f">Form</label>
         <div class="seg"><label class="on"><input type="radio" name="a-form" value="Module" checked>Module form</label><label><input type="radio" name="a-form" value="UCAT">UCAT (generic)</label></div>

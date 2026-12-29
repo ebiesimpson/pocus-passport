@@ -2,7 +2,7 @@
    Entries are written to IndexedDB first, then sent; anything that can't be sent waits in a queue and retries. */
 (function () {
   'use strict';
-  var VERSION = '1.6.0';
+  var VERSION = '1.7.0';
   var LS_CONN = 'pp.conn', LS_DATA = 'pp.data';
   var CONN = null, D = null, FILES = { l: [], a: [], k: [] }, syncing = false, deferredInstall = null;
 
@@ -92,7 +92,7 @@
     return next().then(function () {
       onStep && onStep('Saving...');
       var form = Object.assign({}, item.form, { clips: item.uploaded, clientId: item.id });
-      return api(item.kind === 'scan' ? 'saveScan' : item.kind === 'course' ? 'addCourse' : 'requestAssessment', form);
+      return api(item.kind === 'scan' ? 'saveScan' : item.kind === 'edit' ? 'updateScan' : item.kind === 'course' ? 'addCourse' : 'requestAssessment', form);
     }).then(function (r) { return DB.del(item.id).then(function () { return r; }); });
   }
 
@@ -139,7 +139,7 @@
       $('q-empty').classList.toggle('hide', items.length > 0);
       $('q-list').innerHTML = items.map(function (x) {
         var f = x.form;
-        var what = x.kind === 'scan' ? 'Logbook: ' + f.scanType + ', ' + f.date : x.kind === 'course' ? 'Course: ' + f.name + ', ' + f.start : 'Assessment: ' + f.module + ' ' + (f.type || '') + ', ' + f.date + (f.logRow ? ' (logbook entry)' : '');
+        var what = x.kind === 'scan' || x.kind === 'edit' ? (x.kind === 'edit' ? 'Logbook edit: ' : 'Logbook: ') + f.scanType + ', ' + f.date : x.kind === 'course' ? 'Course: ' + f.name + ', ' + f.start : 'Assessment: ' + f.module + ' ' + (f.type || '') + ', ' + f.date + (f.logRow ? ' (logbook entry)' : '');
         return '<div class="q"><b>' + esc(what) + '</b><div class="hint">' + x.files.length + ' file(s), saved ' + esc(new Date(x.created).toLocaleString()) + '</div>' +
           (x.error ? '<div class="e">Not accepted: ' + esc(x.error) + '</div>' : '') +
           '<div class="a"><button data-del="' + esc(x.id) + '">Delete</button></div></div>';
@@ -166,7 +166,7 @@
     }).join('');
     $('m-log').innerHTML = d.recentLog.length ? d.recentLog.map(function (x) {
       var act = x.status === 'Awaiting supervisor' ? '<br><button class="act warn" data-act="retract-log" data-row="' + x.row + '">Retract</button>'
-        : (x.status === 'Not sent' || x.status === 'Retracted' || x.status === 'Returned for revision') ? '<br><button class="act" data-act="send" data-row="' + x.row + '">Send for sign-off</button>' : '';
+        : (x.status === 'Not sent' || x.status === 'Retracted' || x.status === 'Returned for revision') ? '<br><button class="act" data-act="send" data-row="' + x.row + '">Send for sign-off</button><br><button class="act" data-act="edit-log" data-row="' + x.row + '">Edit</button>' : '';
       var pk = (d.logPick || []).filter(function (p) { return p.row === x.row; })[0];
       if (pk) act += '<br><button class="act" data-act="assess-log" data-row="' + x.row + '">Send for assessment</button>';
       act += delBtn('log', x.row, x.date + '|' + x.type, x.status, x.type + ', ' + x.date);
@@ -238,7 +238,7 @@
   }
   function showPickedLog() {
     var p = pickedLog(), box = $('a-loginfo');
-    box.classList.toggle('hide', !p); $('a-logview').classList.toggle('hide', !p);
+    box.classList.toggle('hide', !p); ['a-logview', 'a-logedit'].forEach(function (id) { $(id).classList.toggle('hide', !p); });
     box.innerHTML = p ? '<b>' + esc(p.type + (p.other ? ' (' + p.other + ')' : '') + ', ' + p.date) + '</b><br>' + esc(p.interp) + (p.interp.length >= 160 ? '…' : '') +
       '<br>' + (p.clips ? p.clips + ' clip' + (p.clips === 1 ? '' : 's') + ' from this entry will be sent too. No need to upload again.' : 'This entry has no clips. You can add some below.') : '';
   }
@@ -253,6 +253,51 @@
     }
     showPickedLog();
   }
+  /* --- edit a logbook entry: the Log form, filled in --- */
+  var EDIT = null;
+  function setPick(name, val) {
+    document.querySelectorAll('input[name="' + name + '"]').forEach(function (o) { o.checked = o.value === val; o.parentNode.classList.toggle('on', o.checked); });
+  }
+  function editUi() {
+    $('l-title').textContent = EDIT ? 'Edit entry' : 'Log a scan';
+    $('l-go').textContent = EDIT ? 'Save changes' : 'Save to logbook';
+    $('l-editbar').classList.toggle('hide', !EDIT); $('l-ids').classList.toggle('hide', !!EDIT);
+    $('l-editinfo').textContent = EDIT ? 'Editing: ' + EDIT.label + '. This changes the entry in your logbook.' : '';
+    $('l-old').innerHTML = EDIT ? EDIT.clips.map(function (u, i) {
+      return '<div><a href="' + esc(/^https:\/\//.test(u) ? u : '#') + '" target="_blank" rel="noopener">Clip ' + (i + 1) + ' (already in this entry)</a><button type="button" data-oldrm="' + i + '">Remove</button></div>';
+    }).join('') : '';
+  }
+  function clearLog() {
+    ['l-other', 'l-context', 'l-interp', 'l-gold', 'l-learn', 'l-mrn', 'l-dob'].forEach(function (id) { $(id).value = ''; });
+    FILES.l = []; renderFiles('l'); $('l-deid').checked = false; setPick('l-ind', ''); setPick('l-pos', '');
+  }
+  function endEdit() {
+    EDIT = null; clearLog(); $('l-date').value = today(); $('l-send').checked = true;
+    $('l-sname').value = (D && D.supName) || ''; $('l-semail').value = (D && D.supEmail) || '';
+    editUi();
+  }
+  function startEdit(row, from, btn) {
+    var p = ((D && D.logPick) || []).filter(function (x) { return x.row === row; })[0];
+    if (!p) return;
+    if (p.status === 'Approved') return alert('This entry is already signed off, so it cannot be edited.');
+    if (p.status === 'Awaiting supervisor') return alert('This entry is with your supervisor. Retract it first (Passport tab), then edit it.');
+    if (!navigator.onLine) return alert('You are offline. Connect to the internet to do this.');
+    if (($('l-interp').value.trim() || $('l-context').value.trim() || FILES.l.length) && !confirm('The Log page has unsaved text or clips. Replace them with this entry?')) return;
+    btn.disabled = true;
+    api('viewEntry', { row: p.row, check: p.check }).then(function (r) {
+      var e = r.edit;
+      clearLog();
+      EDIT = { row: p.row, check: p.check, clips: r.clips.slice(), from: from, label: r.entry.scanType + ', ' + r.entry.date };
+      $('l-date').value = e.date; $('l-type').value = e.scanType; $('l-other').value = e.otherType; $('l-context').value = e.context;
+      $('l-interp').value = e.interp; $('l-gold').value = e.gold; $('l-learn').value = e.learning;
+      setPick('l-ind', r.entry.indicated); setPick('l-pos', r.entry.positive);
+      $('l-sname').value = e.supName || D.supName || ''; $('l-semail').value = e.supEmail || D.supEmail || '';
+      $('l-send').checked = false; msg('l-msg', ''); editUi();
+      document.querySelector('nav.tabs button[data-tab=log]').click();
+    }).catch(function (e) { alert(e && e.server ? e.message : 'Could not load the entry. Check your connection and try again.'); })
+      .then(function () { btn.disabled = false; });
+  }
+
   /** Show the whole entry (as the assessor sees it): the selected logbook entry, or the copy sent with an assessment. */
   function viewEntry(d) {
     $('ov-b').innerHTML = '<p class="hint">Loading...</p>'; $('ov').classList.remove('hide'); $('ov-x').focus();
@@ -304,7 +349,16 @@
     if (!f.interp) return msg('l-msg', 'Add your interpretation.');
     if (f.send && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.supEmail || (D && D.supEmail) || '')) return msg('l-msg', 'Add the supervisor email, or untick "Send to supervisor now".');
     var bad = checkFiles('l'); if (bad) return msg('l-msg', bad);
-    submit('scan', f, FILES.l.slice(), f.date + ' ' + f.scanType, $('l-go'), 'l-msg', function (r, online) {
+    var ed = EDIT;
+    if (ed) { delete f.mrn; delete f.dob; f.row = ed.row; f.check = ed.check; f.keep = ed.clips.slice(); }
+    submit(ed ? 'edit' : 'scan', f, FILES.l.slice(), f.date + ' ' + f.scanType, $('l-go'), 'l-msg', function (r, online) {
+      if (ed) {
+        var bad2 = online && r.sent && r.sent.indexOf('Not sent') === 0;
+        var t = online ? 'Changes saved.' + (r.sent ? '\n' + (bad2 ? r.sent : 'Sent for sign-off: ' + r.sent) : '') : 'No connection. Your changes are saved on this phone and will send automatically when you are back online.';
+        endEdit(); msg('l-msg', t, bad2 ? 'bad' : online ? 'ok' : 'info');
+        if (online) loadData().then(function () { if (ed.from === 'assess' && !bad2) { assessLog(ed.row); msg('a-msg', t, 'ok'); } });
+        return;
+      }
       if (online) {
         var sentBad = r.sent && r.sent.indexOf('Not sent') === 0;
         msg('l-msg', 'Saved to logbook row ' + r.row + '.' + (r.sent ? '\n' + (sentBad ? r.sent : 'Sent for sign-off: ' + r.sent) : ''), sentBad ? 'bad' : 'ok');
@@ -316,7 +370,7 @@
       FILES.l = []; renderFiles('l'); $('l-deid').checked = false;
       document.querySelectorAll('input[name=l-ind],input[name=l-pos]').forEach(function (o) { o.checked = false; o.parentNode.classList.remove('on'); });
       window.scrollTo(0, document.body.scrollHeight);
-    });
+    }).then(editUi);
   }
 
   function requestAssessment() {
@@ -374,6 +428,8 @@
   function rowAction(act, row, btn) {
     if (act === 'assess-log') return assessLog(row);
     if (act === 'view-log') { var vp = pickedLog(); return vp && viewEntry({ row: vp.row, check: vp.check }); }
+    if (act === 'edit-picked') { var ep = pickedLog(); return ep && startEdit(ep.row, 'assess', btn); }
+    if (act === 'edit-log') return startEdit(row, 'me', btn);
     if (act === 'view-assess') return viewEntry({ assessRow: row, id: btn.getAttribute('data-id') });
     if (!navigator.onLine) { alert('You are offline. Connect to the internet to do this.'); return; }
     var call, done;
@@ -591,6 +647,11 @@
       if (act) rowAction(act, Number(e.target.getAttribute('data-row')), e.target);
     });
     $('l-go').onclick = saveScan;
+    $('l-cancel').onclick = function () { if (confirm('Discard your changes to this entry?')) { endEdit(); msg('l-msg', ''); } };
+    $('l-old').onclick = function (e) {
+      var i = e.target.getAttribute('data-oldrm');
+      if (i !== null && EDIT) { EDIT.clips.splice(+i, 1); editUi(); }
+    };
     $('a-go').onclick = requestAssessment;
     $('k-go').onclick = saveCourse;
     $('x-pdf').onclick = function () { exportPassport('pdf', this); };
