@@ -101,7 +101,7 @@ function doPost(e) {
 }
 
 const APP_API_ = {
-  ping: function () { const s = getSettings_(); return { candidate: s.candidateName, hospital: s.hospital, version: 7 }; },
+  ping: function () { const s = getSettings_(); return { candidate: s.candidateName, hospital: s.hospital, version: 8 }; },
   portalData: function (key) { return portalData(key); },
   uploadClip: function (key, d) { return uploadClip(key, d); },
   saveScan: function (key, d) { return once_(d.clientId, function () { return saveScan(key, d); }); },
@@ -110,6 +110,7 @@ const APP_API_ = {
   retract: function (key, d) { return retract_(d); },
   deleteEntry: function (key, d) { return deleteEntry_(d); },
   exportData: function (key, d) { return exportData_(key, d); },
+  viewEntry: function (key, d) { return viewEntry_(d); },
   sendEntry: function (key, d) {
     const out = sendRows_([Number(d.row)], false);
     if (!out.sent.length) throw new Error(out.skipped.join(' ') || 'Not sent.');
@@ -307,6 +308,18 @@ function pickLog_(row, check, s) {
     entry: { date: e.date, scanType: e.scanType, context: cut(e.context), indicated: e.indicated, positive: e.positive,
       interp: cut(e.interp), gold: cut(e.gold), learning: cut(e.learning) }
   };
+}
+
+/** Full text of a logbook entry as an assessor sees it. d = { row, check } (logbook) or { assessRow, id } (copy sent with an assessment). */
+function viewEntry_(d) {
+  d = d || {};
+  if (!d.assessRow) { const p = pickLog_(d.row, d.check, getSettings_()); return { entry: p.entry, clips: p.clips }; }
+  const sh = sheet_(ASSESS_SHEET), row = Number(d.assessRow);
+  const v = row >= FIRST_ROW && row <= sh.getLastRow() ? sh.getRange(row, 1, 1, A_LAST).getValues()[0] : null;
+  if (!v || !d.id || String(v[ACOL.id - 1]) !== String(d.id)) throw new Error('This assessment has moved in your sheet. Refresh and try again.');
+  const e = logSnapshot_(v);
+  if (!e) throw new Error('No logbook entry was sent with this assessment.');
+  return { entry: e, clips: parseLinks_(v[ACOL.clips - 1]).map(function (c) { return c.url; }) };
 }
 
 function logSnapshot_(v) {

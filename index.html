@@ -55,6 +55,12 @@
     .pill { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11.5px; background: #eee; white-space: nowrap; }
     .pill.Approved, .pill.Signed { background: #d9ead3; } .pill.Awaiting { background: #fce8b2; } .pill.Returned { background: #f4c7c3; } .pill.Retracted { background: #e0e0e0; color: #555; }
     .act { border: 1px solid var(--line); background: #fff; color: var(--blue); border-radius: 6px; padding: 4px 8px; font-size: 12px; font-weight: 600; cursor: pointer; margin-top: 4px; white-space: nowrap; }
+    .ov { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 100; display: flex; align-items: center; justify-content: center; padding: 14px; }
+    .ov.hide { display: none; }
+    .ov .box { background: #fff; border-radius: 12px; width: 100%; max-width: 600px; max-height: 88vh; overflow: auto; padding: 16px 18px; }
+    .ov h2 { margin-top: 0; }
+    .ov dt { font-weight: 600; font-size: 13px; color: #1c4587; margin-top: 10px; }
+    .ov dd { margin: 2px 0 0; font-size: 14.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
     .act.warn { color: var(--bad); border-color: #e6b0aa; }
     .act.del { color: #777; border-color: #ddd; font-weight: 500; }
     button.go.alt { background: #fff; color: var(--blue); border: 1.5px solid var(--blue); } a.dl { font-weight: 600; word-break: break-all; }
@@ -93,6 +99,10 @@
 
 <!-- ================= main app ================= -->
 <div id="appRoot" class="hide">
+  <div class="ov hide" id="ov" role="dialog" aria-modal="true" aria-labelledby="ov-t"><div class="box">
+    <h2 id="ov-t">Logbook entry</h2><div id="ov-b"></div>
+    <button type="button" class="go" id="ov-x">Close</button>
+  </div></div>
   <header>
     <img src="icon-192.png" alt="">
     <div class="t"><h1>POCUS Passport</h1><div class="who" id="who"></div></div>
@@ -160,6 +170,7 @@
           <label class="f" for="a-log">Logbook entry to assess</label>
           <select id="a-log"></select>
           <div class="warn hide" id="a-loginfo" style="background:#eef3fa;border-color:var(--blue);color:#222"></div>
+          <button type="button" class="act hide" id="a-logview" data-act="view-log">View full entry</button>
         </div>
         <label class="f">Form</label>
         <div class="seg"><label class="on"><input type="radio" name="a-form" value="Module" checked>Module form</label><label><input type="radio" name="a-form" value="UCAT">UCAT (generic)</label></div>

@@ -2,7 +2,7 @@
    Entries are written to IndexedDB first, then sent; anything that can't be sent waits in a queue and retries. */
 (function () {
   'use strict';
-  var VERSION = '1.5.0';
+  var VERSION = '1.6.0';
   var LS_CONN = 'pp.conn', LS_DATA = 'pp.data';
   var CONN = null, D = null, FILES = { l: [], a: [], k: [] }, syncing = false, deferredInstall = null;
 
@@ -176,6 +176,7 @@
     }).join('') : '<tr><td colspan="4"><i>No entries yet</i></td></tr>';
     $('m-assess').innerHTML = d.recentAssess.length ? d.recentAssess.map(function (x) {
       var act = x.status === 'Awaiting supervisor' && x.row ? '<br><button class="act warn" data-act="retract-assess" data-row="' + x.row + '">Retract</button>' : '';
+      if (x.row && x.log) act += '<br><button class="act" data-act="view-assess" data-row="' + x.row + '" data-id="' + esc(x.id) + '">View entry</button>';
       if (x.row) act += delBtn('assess', x.row, x.id, x.status, x.id + ' (' + x.module + ', ' + x.type + ')');
       return '<tr><td>' + esc(x.date) + '</td><td>' + esc(x.module) + (x.form === 'UCAT' ? ' (UCAT)' : '') + ', ' + esc(x.type) + (x.log ? '<br><span class="hint">Logbook: ' + esc(x.log) + '</span>' : '') + '</td><td>' + pill(x.status) + act + '</td><td>' +
         esc(x.outcome) + (/^https:\/\//.test(x.pdf) ? ' <a href="' + esc(x.pdf) + '" target="_blank" rel="noopener">PDF</a>' : '') + '</td></tr>';
@@ -237,7 +238,7 @@
   }
   function showPickedLog() {
     var p = pickedLog(), box = $('a-loginfo');
-    box.classList.toggle('hide', !p);
+    box.classList.toggle('hide', !p); $('a-logview').classList.toggle('hide', !p);
     box.innerHTML = p ? '<b>' + esc(p.type + (p.other ? ' (' + p.other + ')' : '') + ', ' + p.date) + '</b><br>' + esc(p.interp) + (p.interp.length >= 160 ? '…' : '') +
       '<br>' + (p.clips ? p.clips + ' clip' + (p.clips === 1 ? '' : 's') + ' from this entry will be sent too. No need to upload again.' : 'This entry has no clips. You can add some below.') : '';
   }
@@ -251,6 +252,23 @@
       if (p.type === 'Needle Guidance' && p.other && !$('a-proc').value) $('a-proc').value = p.other;
     }
     showPickedLog();
+  }
+  /** Show the whole entry (as the assessor sees it): the selected logbook entry, or the copy sent with an assessment. */
+  function viewEntry(d) {
+    $('ov-b').innerHTML = '<p class="hint">Loading...</p>'; $('ov').classList.remove('hide'); $('ov-x').focus();
+    var mine = viewEntry.n = (viewEntry.n || 0) + 1;
+    api('viewEntry', d).then(function (r) {
+      if (mine !== viewEntry.n) return;
+      var e = r.entry;
+      $('ov-b').innerHTML = '<dl>' + [['Scan', e.scanType + ', ' + e.date], ['Clinical context', e.context], ['Indicated?', e.indicated], ['Positive / successful?', e.positive],
+        ['My interpretation', e.interp], ['Result of gold standard', e.gold], ['Learning points', e.learning]].map(function (x) {
+        return '<dt>' + x[0] + '</dt><dd>' + (x[1] ? esc(x[1]) : '<span class="hint">Not filled in</span>') + '</dd>';
+      }).join('') + '<dt>Clips and images</dt><dd>' + (r.clips.filter(function (u) { return /^https:\/\//.test(u); }).map(function (u, i) {
+        return '<a href="' + esc(u) + '" target="_blank" rel="noopener">Clip ' + (i + 1) + '</a>';
+      }).join('  ') || '<span class="hint">None</span>') + '</dd></dl>';
+    }).catch(function (e) {
+      if (mine === viewEntry.n) $('ov-b').innerHTML = '<p>' + esc(e && e.server ? e.message : 'Could not load the entry. Check your connection and try again.') + '</p>';
+    });
   }
   function assessLog(row) {
     var p = ((D && D.logPick) || []).filter(function (x) { return x.row === row; })[0];
@@ -355,6 +373,8 @@
   /** Retract a request awaiting sign-off, send an unsent/retracted/returned logbook entry, or delete an entry. Needs a connection. */
   function rowAction(act, row, btn) {
     if (act === 'assess-log') return assessLog(row);
+    if (act === 'view-log') { var vp = pickedLog(); return vp && viewEntry({ row: vp.row, check: vp.check }); }
+    if (act === 'view-assess') return viewEntry({ assessRow: row, id: btn.getAttribute('data-id') });
     if (!navigator.onLine) { alert('You are offline. Connect to the internet to do this.'); return; }
     var call, done;
     if (act.indexOf('del-') === 0) {
@@ -553,6 +573,8 @@
     });
     $('a-mod').onchange = onFormChange;
     $('a-log').onchange = onPickLog;
+    $('ov-x').onclick = function () { $('ov').classList.add('hide'); };
+    $('ov').onclick = function (e) { if (e.target === this) this.classList.add('hide'); };
     document.querySelectorAll('input[data-add]').forEach(function (inp) {
       inp.addEventListener('change', function () {
         var p = inp.getAttribute('data-add');
