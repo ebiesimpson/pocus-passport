@@ -33,9 +33,9 @@ const ACOL = {
   id: 1, requestedOn: 2, module: 3, form: 4, type: 5, date: 6, hospital: 7, procedure: 8,
   clips: 9, notes: 10, supName: 11, supEmail: 12, supQual: 13, status: 14, outcome: 15,
   entrustment: 16, summary: 17, comments: 18, pdf: 19, reviewedOn: 20, signedBy: 21,
-  ratings: 22, token: 23
+  ratings: 22, token: 23, logEntry: 24
 };
-const A_LAST = ACOL.token;
+const A_LAST = ACOL.logEntry;
 
 const STATUS = { NOT_SENT: 'Not sent', AWAITING: 'Awaiting supervisor', APPROVED: 'Approved', RETURNED: 'Returned for revision', RETRACTED: 'Retracted' };
 const A_STATUS = { AWAITING: 'Awaiting supervisor', SIGNED: 'Signed off', RETRACTED: 'Retracted' };
@@ -101,7 +101,7 @@ function doPost(e) {
 }
 
 const APP_API_ = {
-  ping: function () { const s = getSettings_(); return { candidate: s.candidateName, hospital: s.hospital, version: 6 }; },
+  ping: function () { const s = getSettings_(); return { candidate: s.candidateName, hospital: s.hospital, version: 7 }; },
   portalData: function (key) { return portalData(key); },
   uploadClip: function (key, d) { return uploadClip(key, d); },
   saveScan: function (key, d) { return once_(d.clientId, function () { return saveScan(key, d); }); },
@@ -157,8 +157,13 @@ function portalData(key) {
     return { row: x.row, date: fmtDate_(x.v[COL.date - 1], false), type: x.v[COL.scanType - 1], status: x.v[COL.status - 1] || STATUS.NOT_SENT,
       rating: x.v[COL.assessment - 1] || '', entrust: x.v[COL.ucatEntrust - 1] || '', pdf: x.v[COL.ucatPdf - 1] || '', supName: x.v[COL.supName - 1] || '' };
   });
+  // every logbook entry, newest first, for "assess a logbook entry" (no MRN / DOB)
+  const logPick = lv.slice().reverse().map(function (x) {
+    return { row: x.row, check: logCheck_(x.v), date: fmtDate_(x.v[COL.date - 1], false), type: String(x.v[COL.scanType - 1]), other: String(x.v[COL.otherType - 1] || ''),
+      interp: String(x.v[COL.interp - 1] || '').slice(0, 160), clips: parseLinks_(x.v[COL.clips - 1]).length, status: x.v[COL.status - 1] || STATUS.NOT_SENT };
+  });
   const recentAssess = av.slice(-10).reverse().map(function (x) {
-    return { row: x.row, id: x.v[ACOL.id - 1], module: x.v[ACOL.module - 1], form: x.v[ACOL.form - 1], type: x.v[ACOL.type - 1],
+    return { row: x.row, id: x.v[ACOL.id - 1], module: x.v[ACOL.module - 1], form: x.v[ACOL.form - 1], type: x.v[ACOL.type - 1], log: logLabel_(logSnapshot_(x.v)),
       date: fmtDate_(x.v[ACOL.date - 1], false), status: x.v[ACOL.status - 1], outcome: x.v[ACOL.outcome - 1] || '', pdf: x.v[ACOL.pdf - 1] || '' };
   });
   const cv = dataRows_(sheet_(COURSES_SHEET), C_LAST).filter(function (x) { return x.v[CCOL.id - 1] !== ''; });
@@ -174,7 +179,7 @@ function portalData(key) {
   return {
     candidate: s.candidateName, hospital: s.hospital, supName: s.supName, supEmail: s.supEmail,
     scanTypes: SCAN_TYPES, modules: MODULES, maxMb: MAX_UPLOAD_MB,
-    counts: counts, recentLog: recentLog, recentAssess: recentAssess, courses: courses, courseHours: courseHours, facultyHours: facultyHours
+    counts: counts, recentLog: recentLog, logPick: logPick, recentAssess: recentAssess, courses: courses, courseHours: courseHours, facultyHours: facultyHours
   };
 }
 
@@ -260,6 +265,8 @@ function requestAssessment(key, f) {
   const lock = LockService.getScriptLock(); const owned = lock.hasLock(); if (!owned) lock.waitLock(20000);
   let row, id, token;
   try {
+    const picked = f.logRow ? pickLog_(f.logRow, f.logCheck, s) : null;      // the logbook entry to be assessed, if one was chosen
+    const clips = (picked ? picked.clips : []).concat(f.clips || []).filter(function (u, i, all) { return all.indexOf(u) === i; });
     const sh = sheet_(ASSESS_SHEET);
     row = firstFreeRow_(sh, [ACOL.id], A_LAST);
     id = 'A-' + Utilities.formatDate(new Date(), tz_(), 'yyMMdd') + '-' + ('00' + (row - FIRST_ROW + 1)).slice(-3);
@@ -268,7 +275,8 @@ function requestAssessment(key, f) {
     vals[ACOL.id - 1] = id; vals[ACOL.requestedOn - 1] = new Date(); vals[ACOL.module - 1] = f.module;
     vals[ACOL.form - 1] = f.form === 'UCAT' ? 'UCAT' : 'Module form'; vals[ACOL.type - 1] = f.type;
     vals[ACOL.date - 1] = parseDate_(f.date); vals[ACOL.hospital - 1] = String(f.hospital || s.hospital || '').trim();
-    vals[ACOL.procedure - 1] = String(f.procedure || '').trim(); vals[ACOL.clips - 1] = (f.clips || []).join('\n');
+    vals[ACOL.procedure - 1] = String(f.procedure || '').trim(); vals[ACOL.clips - 1] = clips.join('\n');
+    vals[ACOL.logEntry - 1] = picked ? JSON.stringify(picked.entry) : '';
     vals[ACOL.notes - 1] = String(f.notes || '').trim(); vals[ACOL.supName - 1] = supName; vals[ACOL.supEmail - 1] = supEmail;
     vals[ACOL.status - 1] = A_STATUS.AWAITING; vals[ACOL.token - 1] = token;
     for (let i = 0; i < A_LAST; i++) if (vals[i] === undefined) vals[i] = '';
@@ -278,6 +286,36 @@ function requestAssessment(key, f) {
 
   sendAssessmentEmail_(row, false);
   return { id: id, row: row, to: supEmail };
+}
+
+/** Identifies a logbook entry, so a row that moved or was edited is never assessed by mistake. */
+function logCheck_(v) {
+  return [fmtDate_(v[COL.date - 1], false), v[COL.scanType - 1], String(v[COL.interp - 1] || '').slice(0, 80)].join('|');
+}
+
+/** Read the chosen logbook entry as a snapshot for the assessor. MRN and DOB are never copied. */
+function pickLog_(row, check, s) {
+  row = Number(row);
+  const sh = logSheet_();
+  const gone = 'That logbook entry has changed or moved in your sheet. Refresh, then select it again.';
+  if (!(row >= FIRST_ROW) || row > sh.getLastRow()) throw new Error(gone);
+  const v = sh.getRange(row, 1, 1, LAST_COL).getValues()[0];
+  if (!check || logCheck_(v) !== String(check)) throw new Error(gone);
+  const e = entryView_(v, s), cut = function (x) { return String(x || '').slice(0, 5000); };
+  return {
+    clips: e.clips.map(function (c) { return c.url; }),
+    entry: { date: e.date, scanType: e.scanType, context: cut(e.context), indicated: e.indicated, positive: e.positive,
+      interp: cut(e.interp), gold: cut(e.gold), learning: cut(e.learning) }
+  };
+}
+
+function logSnapshot_(v) {
+  try { return JSON.parse(String(v[ACOL.logEntry - 1] || '')) || null; } catch (err) { return null; }
+}
+function logLabel_(e) { return e ? e.scanType + ', ' + e.date : ''; }
+function logRows_(e) {
+  return e ? [['Logbook entry', logLabel_(e)], ['Clinical context', e.context], ['Indicated?', e.indicated], ['Positive scan / needle guidance successful', e.positive],
+    ["Candidate's interpretation", e.interp], ['Gold standard result', e.gold], ['Learning points', e.learning]] : [];
 }
 
 /* ================================================================== logbook sign-off */
@@ -452,12 +490,12 @@ function sendAssessmentEmail_(row, isReminder) {
   const url = webAppUrl_(s);
   const link = url + (url.indexOf('?') >= 0 ? '&' : '?') + 'a=' + encodeURIComponent(v[ACOL.token - 1]);
   const rows = [['Candidate', a.candidate], ['Assessment', a.formTitleShort], ['Formative / summative', a.type], ['Date of assessment', a.date],
-    ['Hospital', a.hospital], ['Procedure performed', a.procedure], ["Candidate's notes", a.notes]];
+    ['Hospital', a.hospital], ['Procedure performed', a.procedure], ["Candidate's notes", a.notes]].concat(logRows_(a.log));
   MailApp.sendEmail({
     to: a.supEmail,
     subject: (isReminder ? 'Reminder: ' : '') + 'POCUS Passport assessment to complete: ' + a.formTitleShort + ', ' + a.type + ' (' + (s.candidateName || 'candidate') + ')',
     htmlBody: wrap_('<p>Dear ' + esc_(a.supName || 'Supervisor') + ',</p><p>' + (isReminder ? 'A gentle reminder: ' : '') + esc_(a.candidate || 'A candidate') +
-      ' has asked you to complete and sign a POCUS Passport assessment.</p>' + table_(rows) + clipsList_(a.clips) +
+      ' has asked you to complete and sign a POCUS Passport assessment' + (a.log ? ' of the logbook entry below' : '') + '.</p>' + table_(rows) + clipsList_(a.clips) +
       button_(link, 'Complete assessment & sign') +
       '<p style="font-size:12px;color:#666">The form follows the official EMUGS/ACEM assessment page. When you sign, a PDF of the completed page is created and emailed to you and the candidate. ' +
       'The link works once and only with the email address this message was sent to. No Google account is needed.</p>'),
@@ -558,7 +596,8 @@ function assessmentPdfHtml_(a, def, rec, outcome, comments, signer) {
     def.entrustment.map(function (x) { return '<td style="' + td + 'text-align:center;' + (rec.entrustment === x ? 'background:#d9ead3;font-weight:bold' : '') + '">' + (rec.entrustment === x ? 'X ' : '') + esc_(x) + '</td>'; }).join('') + '</tr></table>' : '';
   const info = [['Candidate name', a.candidate], ['Assessor name', signer.name], ['Qualifications', signer.qual], ['Hospital', a.hospital],
     ['Module', a.module + (a.form === 'UCAT' ? ' (UCAT)' : '')], ['Formative / Summative', a.type], ['Date', a.date]]
-    .concat(a.procedure ? [['Procedure performed', a.procedure]] : []);
+    .concat(a.procedure ? [['Procedure performed', a.procedure]] : [])
+    .concat(a.log ? [['Logbook entry assessed', logLabel_(a.log)], ["Candidate's interpretation", a.log.interp]] : []);
   return '<html><body style="font-family:Arial,sans-serif;color:#000">' +
     '<div style="background:#073763;color:#fff;padding:8px 10px;font-weight:bold;font-size:12pt">' + esc_(def.title) + '</div>' +
     '<table style="border-collapse:collapse;width:100%;margin:8px 0">' + info.map(function (r) {
@@ -652,9 +691,16 @@ function deleteEntry_(d) {
       : kind === 'assess' ? [v[ACOL.clips - 1], v[ACOL.pdf - 1]] : [v[CCOL.certs - 1]];
     let trashed = 0, kept = 0;
     const emptied = {};
+    // a logbook entry and its assessment share clips: keep any file the other entries still use
+    const used = {};
+    const note = function (cell) { parseLinks_(cell).forEach(function (l) { used[l.url] = true; }); };
+    if (kind !== 'course') {
+      dataRows_(logSheet_(), LAST_COL).forEach(function (x) { if (kind !== 'log' || x.row !== row) note(x.v[COL.clips - 1]); });
+      dataRows_(sheet_(ASSESS_SHEET), A_LAST).forEach(function (x) { if (kind !== 'assess' || x.row !== row) note(x.v[ACOL.clips - 1]); });
+    }
     links.forEach(function (cell) {
       parseLinks_(cell).forEach(function (l) {
-        const f = appFile_(l.url);
+        const f = used[l.url] ? null : appFile_(l.url);
         if (!f) { kept++; return; }
         try {
           const parents = f.getParents(); const p = parents.hasNext() ? parents.next() : null;
@@ -729,7 +775,7 @@ function exportData_(key, d) {
       return {
         id: String(v[ACOL.id - 1]), date: fmtDate_(v[ACOL.date - 1], false), module: String(v[ACOL.module - 1] || ''),
         form: String(v[ACOL.form - 1] || ''), type: String(v[ACOL.type - 1] || ''), hospital: String(v[ACOL.hospital - 1] || ''),
-        procedure: String(v[ACOL.procedure - 1] || ''), supervisor: String(v[ACOL.supName - 1] || ''), qual: String(v[ACOL.supQual - 1] || ''),
+        procedure: String(v[ACOL.procedure - 1] || ''), logEntry: logLabel_(logSnapshot_(v)), supervisor: String(v[ACOL.supName - 1] || ''), qual: String(v[ACOL.supQual - 1] || ''),
         status: String(v[ACOL.status - 1] || ''), outcome: String(v[ACOL.outcome - 1] || ''), entrust: String(v[ACOL.entrustment - 1] || ''),
         summary: String(v[ACOL.summary - 1] || ''), comments: String(v[ACOL.comments - 1] || ''),
         reviewedOn: fmtDate_(v[ACOL.reviewedOn - 1], true), signedBy: String(v[ACOL.signedBy - 1] || ''),
@@ -903,6 +949,14 @@ function schema_() {
       log.hideColumns(COL.ucatRatings);
     }
   }
+  const asg0 = ss.getSheetByName(ASSESS_SHEET);              // v1.5: which logbook entry was assessed
+  if (asg0) {
+    if (asg0.getMaxColumns() < A_LAST) asg0.insertColumnsAfter(asg0.getMaxColumns(), A_LAST - asg0.getMaxColumns());
+    if (String(asg0.getRange(2, ACOL.logEntry).getValue()) !== 'Logbook entry (do not edit)') {
+      asg0.getRange(2, ACOL.logEntry).setValue('Logbook entry (do not edit)');
+      asg0.hideColumns(ACOL.logEntry);
+    }
+  }
   if (!ss.getSheetByName(COURSES_SHEET)) {
     const asg = ss.getSheetByName(ASSESS_SHEET);
     const c = ss.insertSheet(COURSES_SHEET, asg ? asg.getIndex() : ss.getNumSheets());
@@ -1057,7 +1111,7 @@ function assessView_(v, s) {
     formTitleShort: form === 'UCAT' ? 'UCAT (' + module + ')' : module,
     type: String(v[ACOL.type - 1] || ''), date: fmtDate_(v[ACOL.date - 1], false),
     hospital: String(v[ACOL.hospital - 1] || s.hospital || ''), procedure: String(v[ACOL.procedure - 1] || ''),
-    notes: String(v[ACOL.notes - 1] || ''), clips: parseLinks_(v[ACOL.clips - 1]),
+    notes: String(v[ACOL.notes - 1] || ''), clips: parseLinks_(v[ACOL.clips - 1]), log: logSnapshot_(v),
     supName: String(v[ACOL.supName - 1] || ''), supEmail: String(v[ACOL.supEmail - 1] || '')
   };
 }

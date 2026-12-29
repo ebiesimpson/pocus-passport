@@ -56,6 +56,21 @@
     <div class="instr"><?= def.instructions ?></div>
   </div>
 
+  <? if (a.log) { ?>
+  <div class="card">
+    <h2>Logbook entry to assess</h2>
+    <div class="meta">
+      <b>Scan:</b> <?= a.log.scanType ?> &nbsp; <b>Date of scan:</b> <?= a.log.date ?><br>
+      <? if (a.log.context) { ?><b>Clinical context:</b> <span style="white-space:pre-wrap"><?= a.log.context ?></span><br><? } ?>
+      <? if (a.log.indicated) { ?><b>Indicated?</b> <?= a.log.indicated ?><br><? } ?>
+      <? if (a.log.positive) { ?><b>Positive / successful?</b> <?= a.log.positive ?><br><? } ?>
+      <b>Candidate's interpretation:</b> <span style="white-space:pre-wrap"><?= a.log.interp ?></span><br>
+      <? if (a.log.gold) { ?><b>Gold standard result:</b> <span style="white-space:pre-wrap"><?= a.log.gold ?></span><br><? } ?>
+      <? if (a.log.learning) { ?><b>Learning points:</b> <span style="white-space:pre-wrap"><?= a.log.learning ?></span><? } ?>
+    </div>
+  </div>
+  <? } ?>
+
   <div class="card">
     <h2>Domains <span class="hint">(rate every domain)</span></h2>
     <div class="progress" id="prog"></div>

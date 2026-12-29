@@ -2,7 +2,7 @@
    Entries are written to IndexedDB first, then sent; anything that can't be sent waits in a queue and retries. */
 (function () {
   'use strict';
-  var VERSION = '1.4.0';
+  var VERSION = '1.5.0';
   var LS_CONN = 'pp.conn', LS_DATA = 'pp.data';
   var CONN = null, D = null, FILES = { l: [], a: [], k: [] }, syncing = false, deferredInstall = null;
 
@@ -139,7 +139,7 @@
       $('q-empty').classList.toggle('hide', items.length > 0);
       $('q-list').innerHTML = items.map(function (x) {
         var f = x.form;
-        var what = x.kind === 'scan' ? 'Logbook: ' + f.scanType + ', ' + f.date : x.kind === 'course' ? 'Course: ' + f.name + ', ' + f.start : 'Assessment: ' + f.module + ' ' + (f.type || '') + ', ' + f.date;
+        var what = x.kind === 'scan' ? 'Logbook: ' + f.scanType + ', ' + f.date : x.kind === 'course' ? 'Course: ' + f.name + ', ' + f.start : 'Assessment: ' + f.module + ' ' + (f.type || '') + ', ' + f.date + (f.logRow ? ' (logbook entry)' : '');
         return '<div class="q"><b>' + esc(what) + '</b><div class="hint">' + x.files.length + ' file(s), saved ' + esc(new Date(x.created).toLocaleString()) + '</div>' +
           (x.error ? '<div class="e">Not accepted: ' + esc(x.error) + '</div>' : '') +
           '<div class="a"><button data-del="' + esc(x.id) + '">Delete</button></div></div>';
@@ -160,12 +160,15 @@
       ['l', 'a'].forEach(function (p) { $(p + '-sname').value = d.supName || ''; $(p + '-semail').value = d.supEmail || ''; });
       onFormChange();
     }
+    renderLogPick();
     $('m-counts').innerHTML = d.counts.map(function (c) {
       return '<tr><td>' + esc(c.module) + '</td><td class="n">' + c.logged + '</td><td class="n">' + c.approved + '</td><td class="n">' + c.adequate + '</td><td class="n">' + c.formative + '</td><td class="n">' + c.summative + '</td></tr>';
     }).join('');
     $('m-log').innerHTML = d.recentLog.length ? d.recentLog.map(function (x) {
       var act = x.status === 'Awaiting supervisor' ? '<br><button class="act warn" data-act="retract-log" data-row="' + x.row + '">Retract</button>'
         : (x.status === 'Not sent' || x.status === 'Retracted' || x.status === 'Returned for revision') ? '<br><button class="act" data-act="send" data-row="' + x.row + '">Send for sign-off</button>' : '';
+      var pk = (d.logPick || []).filter(function (p) { return p.row === x.row; })[0];
+      if (pk) act += '<br><button class="act" data-act="assess-log" data-row="' + x.row + '">Send for assessment</button>';
       act += delBtn('log', x.row, x.date + '|' + x.type, x.status, x.type + ', ' + x.date);
       return '<tr><td>' + esc(x.date) + '</td><td>' + esc(x.type) + '</td><td>' + pill(x.status) + act + '</td><td>' + esc(x.rating) +
         (x.entrust ? '<br><span class="hint">' + esc(x.entrust) + '</span>' : '') +
@@ -174,7 +177,7 @@
     $('m-assess').innerHTML = d.recentAssess.length ? d.recentAssess.map(function (x) {
       var act = x.status === 'Awaiting supervisor' && x.row ? '<br><button class="act warn" data-act="retract-assess" data-row="' + x.row + '">Retract</button>' : '';
       if (x.row) act += delBtn('assess', x.row, x.id, x.status, x.id + ' (' + x.module + ', ' + x.type + ')');
-      return '<tr><td>' + esc(x.date) + '</td><td>' + esc(x.module) + (x.form === 'UCAT' ? ' (UCAT)' : '') + ', ' + esc(x.type) + '</td><td>' + pill(x.status) + act + '</td><td>' +
+      return '<tr><td>' + esc(x.date) + '</td><td>' + esc(x.module) + (x.form === 'UCAT' ? ' (UCAT)' : '') + ', ' + esc(x.type) + (x.log ? '<br><span class="hint">Logbook: ' + esc(x.log) + '</span>' : '') + '</td><td>' + pill(x.status) + act + '</td><td>' +
         esc(x.outcome) + (/^https:\/\//.test(x.pdf) ? ' <a href="' + esc(x.pdf) + '" target="_blank" rel="noopener">PDF</a>' : '') + '</td></tr>';
     }).join('') : '<tr><td colspan="4"><i>No assessments yet</i></td></tr>';
     var cs = d.courses || [];
@@ -213,6 +216,47 @@
     $('a-mod').innerHTML = mods.map(function (m) { return '<option>' + esc(m) + '</option>'; }).join('');
     if (mods.indexOf(cur) >= 0) $('a-mod').value = cur;
     $('a-procbox').classList.toggle('hide', $('a-mod').value !== 'Needle Guidance');
+  }
+
+  /* --- assess an existing logbook entry --- */
+  function pickKey(p) { return p.row + '#' + p.check; }
+  function pickedLog() {
+    var v = $('a-log').value;
+    return ((D && D.logPick) || []).filter(function (p) { return pickKey(p) === v; })[0] || null;
+  }
+  function renderLogPick() {
+    var list = D.logPick || [], cur = $('a-log').value;
+    $('a-logbox').classList.toggle('hide', !D.logPick);            // hidden until the Google script is updated too
+    $('a-log').innerHTML = '<option value="">None (new assessment)</option>' + list.map(function (p) {
+      var t = p.interp.replace(/\s+/g, ' ');
+      return '<option value="' + esc(pickKey(p)) + '">' + esc(p.date + ' · ' + p.type + (p.other ? ' (' + p.other + ')' : '') + (t ? ' · ' + t.slice(0, 45) + (t.length > 45 ? '…' : '') : '')) + '</option>';
+    }).join('');
+    $('a-log').value = cur;
+    if ($('a-log').selectedIndex < 0) $('a-log').value = '';
+    showPickedLog();
+  }
+  function showPickedLog() {
+    var p = pickedLog(), box = $('a-loginfo');
+    box.classList.toggle('hide', !p);
+    box.innerHTML = p ? '<b>' + esc(p.type + (p.other ? ' (' + p.other + ')' : '') + ', ' + p.date) + '</b><br>' + esc(p.interp) + (p.interp.length >= 160 ? '…' : '') +
+      '<br>' + (p.clips ? p.clips + ' clip' + (p.clips === 1 ? '' : 's') + ' from this entry will be sent too. No need to upload again.' : 'This entry has no clips. You can add some below.') : '';
+  }
+  function onPickLog() {
+    var p = pickedLog();
+    if (p) {
+      var ucat = D.modules.indexOf(p.type) < 0;                  // "Other" scans only have the generic UCAT form
+      if (ucat && picked('a-form') !== 'UCAT') document.querySelector('input[name="a-form"][value="UCAT"]').click();
+      $('a-mod').value = ucat ? 'Other' : p.type;
+      onFormChange();
+      if (p.type === 'Needle Guidance' && p.other && !$('a-proc').value) $('a-proc').value = p.other;
+    }
+    showPickedLog();
+  }
+  function assessLog(row) {
+    var p = ((D && D.logPick) || []).filter(function (x) { return x.row === row; })[0];
+    if (!p) return;
+    document.querySelector('nav.tabs button[data-tab=assess]').click();
+    $('a-log').value = pickKey(p); msg('a-msg', ''); onPickLog();
   }
 
   function renderFiles(p) {
@@ -263,6 +307,11 @@
       date: $('a-date').value, hospital: $('a-hosp').value.trim(), procedure: $('a-proc').value.trim(), notes: $('a-notes').value.trim(),
       supName: $('a-sname').value.trim(), supEmail: $('a-semail').value.trim()
     };
+    var pl = pickedLog();
+    if (pl) {
+      f.logRow = pl.row; f.logCheck = pl.check;
+      if (f.module !== (D.modules.indexOf(pl.type) < 0 ? 'Other' : pl.type)) return msg('a-msg', 'The module does not match the logbook entry (' + pl.type + '). Change one of them.');
+    }
     if (!f.type) return msg('a-msg', 'Choose formative or summative.');
     if (!f.date) return msg('a-msg', 'Add the date of the assessment.');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.supEmail || (D && D.supEmail) || '')) return msg('a-msg', 'Add the assessor email.');
@@ -271,6 +320,7 @@
       msg('a-msg', online ? 'Assessment ' + r.id + ' sent to ' + r.to + '. The signed form will arrive by email.'
         : 'No connection. Saved on this phone and will send automatically when you are back online.', online ? 'ok' : 'info');
       $('a-notes').value = ''; $('a-proc').value = ''; FILES.a = []; renderFiles('a'); $('a-deid').checked = false;
+      $('a-log').value = ''; showPickedLog();
       if (online) loadData();
     });
   }
@@ -304,6 +354,7 @@
 
   /** Retract a request awaiting sign-off, send an unsent/retracted/returned logbook entry, or delete an entry. Needs a connection. */
   function rowAction(act, row, btn) {
+    if (act === 'assess-log') return assessLog(row);
     if (!navigator.onLine) { alert('You are offline. Connect to the internet to do this.'); return; }
     var call, done;
     if (act.indexOf('del-') === 0) {
@@ -384,11 +435,11 @@
         e.status, e.sentOn, e.reviewedOn, e.signedBy, e.entrust, e.ucat, e.pdf, e.clips.join('\n')];
     })), [12, 14, 14, 26, 9, 10, 34, 22, 26, 22, 30, 22, 8, 16, 17, 17, 30, 26, 40, 30, 30], [19, 20]), 'Logbook');
     var ah = ['ID', 'Date', 'Module', 'Form', 'Type', 'Hospital', 'Procedure', 'Assessor', 'Qualifications', 'Status', 'Outcome', 'Entrustment',
-      'Domain ratings', 'Assessor comments', 'Reviewed', 'Signed by (verified email)', 'Signed form', 'Clips'];
+      'Domain ratings', 'Assessor comments', 'Reviewed', 'Signed by (verified email)', 'Signed form', 'Clips', 'Logbook entry'];
     X.utils.book_append_sheet(wb, sheet([ah].concat(d.assess.map(function (a) {
       return [a.id, a.date, a.module, a.form, a.type, a.hospital, a.procedure, a.supervisor, a.qual, a.status, a.outcome, a.entrust, a.summary, a.comments,
-        a.reviewedOn, a.signedBy, a.pdf, a.clips.join('\n')];
-    })), [14, 12, 14, 10, 11, 18, 20, 22, 16, 12, 22, 26, 40, 30, 17, 30, 30, 30], [16, 17]), 'Assessments');
+        a.reviewedOn, a.signedBy, a.pdf, a.clips.join('\n'), a.logEntry || ''];
+    })), [14, 12, 14, 10, 11, 18, 20, 22, 16, 12, 22, 26, 40, 30, 17, 30, 30, 30, 26], [16, 17]), 'Assessments');
     var ch = ['Date', 'Course / workshop', 'Role', 'Organiser', 'Location', 'Hours', 'Modules', 'Certificate'];
     X.utils.book_append_sheet(wb, sheet([ch].concat(d.courses.map(function (c) {
       return [c.date, c.name, c.role, c.organiser, c.location, c.hours, c.modules, (c.certs || []).join('\n')];
@@ -501,6 +552,7 @@
       });
     });
     $('a-mod').onchange = onFormChange;
+    $('a-log').onchange = onPickLog;
     document.querySelectorAll('input[data-add]').forEach(function (inp) {
       inp.addEventListener('change', function () {
         var p = inp.getAttribute('data-add');

@@ -156,6 +156,11 @@
     <section id="t-assess" class="hide">
       <div class="card">
         <h2>Request an assessment</h2>
+        <div id="a-logbox" class="hide">
+          <label class="f" for="a-log">Logbook entry to assess</label>
+          <select id="a-log"></select>
+          <div class="warn hide" id="a-loginfo" style="background:#eef3fa;border-color:var(--blue);color:#222"></div>
+        </div>
         <label class="f">Form</label>
         <div class="seg"><label class="on"><input type="radio" name="a-form" value="Module" checked>Module form</label><label><input type="radio" name="a-form" value="UCAT">UCAT (generic)</label></div>
         <div class="row">
